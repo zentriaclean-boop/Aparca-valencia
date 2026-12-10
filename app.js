@@ -1,0 +1,276 @@
+{
+const C = window.APP_CONFIG;
+const GEO = "https://geoportal.valencia.es/server/rest/services/OPENDATA/Trafico/MapServer";
+const VLC = [39.4699, -0.3763];
+const VIEWBOX = "-0.4320,39.5300,-0.2700,39.2800"; // término municipal aprox.
+const ORA = {
+  Azul:     { css: "var(--azul)",     hex: "#1f6fe0", name: "Azul (rotación, pago)" },
+  Naranja:  { css: "var(--naranja)",  hex: "#ff8a00", name: "Naranja (mixta)" },
+  Blanco:   { css: "var(--blanco)",   hex: "#9aa0a6", name: "Blanca (libre)" },
+  Verde:    { css: "var(--verde)",    hex: "#1f9d55", name: "Verde (residentes)" },
+  Amarillo: { css: "var(--amarillo)", hex: "#f2c200", name: "Amarilla (reservada)" }
+};
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const toast = (msg, ms = 2600) => { const t = $("toast"); t.textContent = msg; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => t.hidden = true, ms); };
+const dist = (a, b) => { // metros, haversine
+  const R = 6371000, r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r;
+  const h = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+};
+const fmtM = m => m < 1000 ? Math.round(m / 10) * 10 + " m" : (m / 1000).toFixed(1).replace(".", ",") + " km";
+const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? "ahora" : `hace ${m} min`; };
+const bbox = (c, m) => { const dLa = m / 111320, dLo = m / (111320 * Math.cos(c[0] * Math.PI / 180)); return { s: c[0] - dLa, n: c[0] + dLa, w: c[1] - dLo, e: c[1] + dLo }; };
+
+// ---------- Mapa ----------
+const map = L.map("map", { zoomControl: false, preferCanvas: true }).setView(VLC, 14);
+L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+const oraLayer = L.layerGroup().addTo(map);
+const pkLayer = L.layerGroup().addTo(map);
+const repLayer = L.layerGroup().addTo(map);
+let destMarker, meMarker, guide, radiusCircle;
+
+const state = { dest: null, destName: "", ora: [], parkings: [], reports: [], me: null, watch: null, arrived: false };
+
+// ---------- Datos del Ayuntamiento ----------
+async function loadParkings() {
+  try {
+    const r = await fetch(`${GEO}/194/query?where=1%3D1&outFields=nombre,direccion,plazastota,plazaslibr,ultima_mod&outSR=4326&f=geojson`);
+    const j = await r.json();
+    const fresh = 3 * 3600 * 1000;
+    state.parkings = j.features.map(f => {
+      const p = f.properties, [lng, lat] = f.geometry.coordinates;
+      const live = p.plazaslibr >= 0 && p.ultima_mod && Date.now() - p.ultima_mod < fresh;
+      return { name: p.nombre.trim(), addr: p.direccion, total: p.plazastota, free: live ? p.plazaslibr : null, ll: [lat, lng] };
+    });
+  } catch (e) { console.warn(e); state.parkings = []; }
+}
+
+async function loadOra(c) {
+  const b = bbox(c, C.RADIUS_M);
+  const base = `${GEO}/205/query?where=1%3D1&geometry=${b.w},${b.s},${b.e},${b.n}&geometryType=esriGeometryEnvelope&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=color&outSR=4326&f=geojson&resultRecordCount=2000`;
+  const out = [];
+  for (let off = 0; off < 8000; off += 2000) {
+    const j = await (await fetch(`${base}&resultOffset=${off}`)).json();
+    for (const f of j.features || []) {
+      const pts = f.geometry.coordinates.map(([x, y]) => [y, x]);
+      const mid = pts[0];
+      if (dist(c, mid) <= C.RADIUS_M) out.push({ color: f.properties.color, pts, ll: mid });
+    }
+    if (!j.exceededTransferLimit) break;
+  }
+  return out;
+}
+
+// ---------- Estimación ----------
+// Horario ORA València: L-V 9-14 y 17-20, sábado 9-14 (verificar con la ordenanza vigente).
+function oraActive(d = new Date()) {
+  const day = d.getDay(), h = d.getHours() + d.getMinutes() / 60;
+  if (day === 0) return false;
+  if (day === 6) return h >= 9 && h < 14;
+  return (h >= 9 && h < 14) || (h >= 17 && h < 20);
+}
+function estimate(counts, nReports, d = new Date()) {
+  const act = oraActive(d), h = d.getHours();
+  const night = h >= 21 || h < 8;
+  // Probabilidad orientativa de que UNA plaza de cada tipo esté libre para un visitante.
+  const p = {
+    Azul: act ? 0.030 : 0.010,
+    Naranja: act ? 0.015 : 0.010,
+    Blanco: night ? 0.004 : 0.008,
+    Verde: 0, Amarillo: 0
+  };
+  let E = 0;
+  for (const k in counts) E += (counts[k] || 0) * (p[k] || 0);
+  E += nReports * 0.6;
+  const score = Math.round(100 * (1 - Math.exp(-E / 6)));
+  const why = [];
+  if (act && counts.Azul > 20) why.push("ORA en horario: las azules rotan y suele haber hueco pagando");
+  if (!act && (counts.Azul + counts.Naranja) > 20) why.push("fuera de horario ORA: azul y naranja son gratis, pero se llenan más");
+  if (night) why.push("de noche los residentes ocupan las plazas libres");
+  if (counts.Verde > counts.Azul + counts.Blanco) why.push("zona mayoritariamente de residentes");
+  if (nReports) why.push(`${nReports} aviso${nReports > 1 ? "s" : ""} reciente${nReports > 1 ? "s" : ""} de sitio libre`);
+  const label = score >= 66 ? "Fácil aparcar" : score >= 33 ? "Dificultad media" : "Difícil aparcar";
+  const color = score >= 66 ? "#1f9d55" : score >= 33 ? "#ff8a00" : "#d93025";
+  return { score, label, color, why: why.join(" · ") || "Estimación según tipo de plazas y hora." };
+}
+
+// ---------- Render ----------
+function renderOra() {
+  oraLayer.clearLayers();
+  for (const s of state.ora) {
+    const o = ORA[s.color]; if (!o) continue;
+    L.polyline(s.pts, { color: o.hex, weight: 5, opacity: .9, interactive: false }).addTo(oraLayer);
+  }
+}
+function renderParkings() {
+  pkLayer.clearLayers();
+  for (const p of state.parkings) {
+    const txt = p.free == null ? "P" : p.free;
+    const bg = p.free == null ? "#6b6b6b" : p.free === 0 ? "#d93025" : p.free < 20 ? "#ff8a00" : "#1f9d55";
+    const icon = L.divIcon({ className: "", html: `<div class="pk" style="background:${bg};width:34px;height:26px">${esc(txt)}</div>`, iconSize: [34, 26] });
+    L.marker(p.ll, { icon, title: p.name }).bindPopup(`<b>${esc(p.name)}</b><br>${esc(p.addr)}<br>${p.free == null ? "Sin dato en tiempo real" : esc(p.free) + " libres de " + esc(p.total)}`).addTo(pkLayer);
+  }
+}
+function renderReports() {
+  repLayer.clearLayers();
+  for (const r of state.reports) {
+    L.marker([r.lat, r.lng], { icon: L.divIcon({ className: "", html: '<div class="rep"></div>', iconSize: [22, 22] }) })
+      .bindPopup(`Sitio libre · ${esc(ago(r.t))}`).addTo(repLayer);
+  }
+}
+function renderSheet() {
+  if (!state.dest) return;
+  $("empty").hidden = true; $("info").hidden = false;
+  const counts = { Azul: 0, Naranja: 0, Blanco: 0, Verde: 0, Amarillo: 0 };
+  for (const s of state.ora) if (s.color in counts) counts[s.color]++;
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const est = estimate(counts, state.reports.length);
+
+  $("destName").textContent = state.destName;
+  $("scoreLabel").textContent = est.label + " · estimación";
+  $("scoreVal").textContent = est.score + "%";
+  $("gauge").style.setProperty("--p", est.score);
+  $("gauge").style.setProperty("--c", est.color);
+  $("scoreWhy").textContent = est.why;
+
+  $("mix").innerHTML = total ? Object.keys(counts).map(k => `<i style="width:${counts[k] / total * 100}%;background:${ORA[k].css}"></i>`).join("") : "";
+  $("legend").innerHTML = total
+    ? Object.keys(counts).filter(k => counts[k]).map(k => `<li><span class="dot" style="background:${ORA[k].css}"></span>${esc(ORA[k].name)}: <b>${counts[k]}</b></li>`).join("")
+    : "<li>No hay plazas ORA registradas en este radio.</li>";
+
+  const reps = state.reports.map(r => ({ ...r, d: dist(state.dest, [r.lat, r.lng]) })).sort((a, b) => a.d - b.d);
+  $("repCount").textContent = Reports.shared ? "" : "(modo prueba: solo este móvil)";
+  $("reports").innerHTML = reps.length
+    ? reps.map(r => `<li><span>${esc(fmtM(r.d))} del destino<span class="sub">${esc(ago(r.t))}</span></span><button class="go" data-ll="${r.lat},${r.lng}">Ir</button></li>`).join("")
+    : `<li class="muted">Nadie ha avisado en los últimos ${C.REPORT_TTL_MIN} min.</li>`;
+
+  const pks = state.parkings.map(p => ({ ...p, d: dist(state.dest, p.ll) })).sort((a, b) => a.d - b.d).slice(0, 4);
+  $("parkings").innerHTML = pks.map(p => `<li><span>${esc(p.name)}<span class="sub">${esc(fmtM(p.d))} · ${esc(p.addr)}</span></span><span class="num">${p.free == null ? '<span class="sub">sin dato</span>' : esc(p.free) + ' <span class="sub">libres</span>'}</span><button class="go" data-ll="${p.ll[0]},${p.ll[1]}">Ir</button></li>`).join("");
+}
+
+// ---------- Flujo ----------
+async function setDest(ll, name) {
+  state.dest = ll; state.destName = name; state.arrived = false; $("arrive").hidden = true;
+  if (destMarker) destMarker.remove();
+  if (radiusCircle) radiusCircle.remove();
+  destMarker = L.marker(ll, { icon: L.divIcon({ className: "", html: '<div class="pk" style="background:#ff5a1f;width:30px;height:30px;border-radius:50%">★</div>', iconSize: [30, 30] }) }).addTo(map);
+  radiusCircle = L.circle(ll, { radius: C.RADIUS_M, color: "#ff5a1f", weight: 1, fillOpacity: .04, interactive: false }).addTo(map);
+  map.setView(ll, 17);
+  $("empty").hidden = true; $("info").hidden = false;
+  $("destName").textContent = name; $("scoreLabel").textContent = "Cargando datos…";
+  try { state.ora = await loadOra(ll); } catch (e) { console.warn(e); state.ora = []; toast("No se pudo cargar el mapa ORA"); }
+  await refreshReports();
+  renderOra(); renderSheet();
+  startWatch();
+}
+async function refreshReports() {
+  if (!state.dest) return;
+  try { state.reports = await Reports.list(bbox(state.dest, 800)); } catch (e) { console.warn(e); state.reports = []; }
+  renderReports();
+}
+function goTo(ll) {
+  if (guide) guide.remove();
+  const from = state.me || state.dest;
+  guide = L.polyline([from, ll], { color: "#ff5a1f", weight: 4, dashArray: "6 8" }).addTo(map);
+  map.fitBounds(guide.getBounds(), { padding: [60, 60], maxZoom: 18 });
+  $("sheet").classList.remove("big");
+}
+
+function geoOpts() { return { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }; }
+function updateMe(pos) {
+  state.me = [pos.coords.latitude, pos.coords.longitude];
+  if (!meMarker) meMarker = L.circleMarker(state.me, { radius: 8, color: "#fff", weight: 3, fillColor: "#1f6fe0", fillOpacity: 1 }).addTo(map);
+  else meMarker.setLatLng(state.me);
+  if (state.dest && !state.arrived && dist(state.me, state.dest) <= C.ARRIVE_M) onArrive();
+}
+function startWatch() {
+  if (state.watch != null || !navigator.geolocation) return;
+  state.watch = navigator.geolocation.watchPosition(updateMe, () => {}, geoOpts());
+}
+function onArrive() {
+  state.arrived = true;
+  const near = state.reports.map(r => ({ ll: [r.lat, r.lng], d: dist(state.me, [r.lat, r.lng]), t: r.t })).sort((a, b) => a.d - b.d)[0];
+  let text, target;
+  if (near) { text = `aviso de sitio libre a ${fmtM(near.d)} (${ago(near.t)})`; target = near.ll; }
+  else {
+    const act = oraActive();
+    const good = state.ora.filter(s => s.color === "Blanco" || (s.color === "Azul") || (!act && s.color === "Naranja"));
+    const best = good.map(s => ({ ll: s.ll, d: dist(state.me, s.ll), c: s.color })).sort((a, b) => a.d - b.d)[0];
+    const pk = state.parkings.filter(p => p.free > 0).map(p => ({ ...p, d: dist(state.me, p.ll) })).sort((a, b) => a.d - b.d)[0];
+    if (best) { text = `zona ${best.c === "Blanco" ? "blanca" : best.c.toLowerCase()} más cercana a ${fmtM(best.d)}`; target = best.ll; }
+    else if (pk) { text = `parking ${pk.name} con ${pk.free} libres a ${fmtM(pk.d)}`; target = pk.ll; }
+    else text = "sin avisos cerca; revisa los parkings del panel";
+  }
+  $("arriveText").textContent = text; $("arrive").hidden = false;
+  if (target) goTo(target);
+  if (navigator.vibrate) navigator.vibrate(200);
+}
+
+// ---------- Búsqueda (Nominatim / OpenStreetMap) ----------
+let searchTimer, searchCtl;
+async function search(q) {
+  if (searchCtl) searchCtl.abort();
+  searchCtl = new AbortController();
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=es&countrycodes=es&viewbox=${VIEWBOX}&bounded=1&q=${encodeURIComponent(q)}`;
+  try {
+    const res = await (await fetch(url, { signal: searchCtl.signal })).json();
+    const ul = $("results");
+    ul.innerHTML = res.length
+      ? res.map((r, i) => `<li tabindex="0" data-i="${i}">${esc(r.name || r.display_name.split(",")[0])}<small>${esc(r.display_name.split(",").slice(1, 4).join(","))}</small></li>`).join("")
+      : "<li>Sin resultados en Valencia</li>";
+    ul.hidden = false;
+    ul.onclick = e => {
+      const li = e.target.closest("li[data-i]"); if (!li) return;
+      const r = res[+li.dataset.i];
+      ul.hidden = true; $("q").blur();
+      setDest([+r.lat, +r.lon], r.name || r.display_name.split(",")[0]);
+    };
+    ul.onkeydown = e => { if (e.key === "Enter") ul.onclick(e); };
+  } catch (e) { if (e.name !== "AbortError") toast("No se pudo buscar ahora"); }
+}
+$("q").addEventListener("input", e => {
+  clearTimeout(searchTimer);
+  const q = e.target.value.trim();
+  if (q.length < 3) { $("results").hidden = true; return; }
+  searchTimer = setTimeout(() => search(q), 700); // Nominatim: máx. 1 petición/s
+});
+$("search").addEventListener("submit", e => { e.preventDefault(); const q = $("q").value.trim(); if (q.length >= 3) search(q); });
+
+$("locate").addEventListener("click", () => {
+  if (!navigator.geolocation) return toast("Este navegador no permite ubicación");
+  toast("Buscando tu ubicación…");
+  navigator.geolocation.getCurrentPosition(pos => {
+    updateMe(pos);
+    setDest(state.me, "Tu ubicación");
+  }, err => toast(err.code === 1 ? "Permiso de ubicación denegado. Actívalo en Ajustes." : "No se pudo obtener la ubicación"), geoOpts());
+});
+
+map.on("contextmenu", e => setDest([e.latlng.lat, e.latlng.lng], "Punto del mapa")); // pulsación larga
+
+$("leave").addEventListener("click", () => {
+  if (!navigator.geolocation) return toast("Este navegador no permite ubicación");
+  navigator.geolocation.getCurrentPosition(async pos => {
+    updateMe(pos);
+    try {
+      await Reports.add(state.me[0], state.me[1]);
+      toast("Gracias. Tu sitio se avisa durante " + C.REPORT_TTL_MIN + " min");
+      await refreshReports(); renderSheet();
+    } catch (e) { toast("No se pudo enviar el aviso"); }
+  }, () => toast("Necesito tu ubicación para avisar del sitio"), geoOpts());
+});
+
+document.addEventListener("click", e => {
+  const b = e.target.closest(".go"); if (!b) return;
+  goTo(b.dataset.ll.split(",").map(Number));
+});
+const toggle = () => $("sheet").classList.toggle("big");
+$("grip").addEventListener("click", toggle);
+$("grip").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+
+// Arranque
+loadParkings().then(() => { renderParkings(); renderSheet(); });
+setInterval(async () => { await loadParkings(); renderParkings(); await refreshReports(); renderSheet(); }, 120000);
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+}

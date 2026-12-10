@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ff5a1f">
+<title>Aparca Valencia</title>
+<meta name="description" content="Encuentra dónde aparcar en Valencia: zonas ORA, parkings con plazas libres en tiempo real y avisos de conductores que dejan sitio.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <form id="search" class="search" autocomplete="off">
+    <input id="q" type="search" placeholder="¿A dónde vas?" aria-label="Destino" enterkeyhint="search">
+    <button type="button" id="locate" class="icon-btn" aria-label="Usar mi ubicación">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+    </button>
+  </form>
+  <ul id="results" class="results" hidden></ul>
+</header>
+
+<div id="map" aria-label="Mapa"></div>
+
+<div id="arrive" class="arrive" hidden>
+  <strong>Has llegado</strong> · <span id="arriveText"></span>
+</div>
+
+<section id="sheet" class="sheet" aria-live="polite">
+  <div class="grip" id="grip" role="button" tabindex="0" aria-label="Ampliar o reducir panel"></div>
+  <div id="empty" class="empty">
+    <h1>Aparca Valencia</h1>
+    <p>Busca tu destino o pulsa el botón de ubicación. Te enseño qué tipo de plazas hay alrededor, los parkings con sitio ahora y los avisos de quien acaba de irse.</p>
+  </div>
+  <div id="info" hidden>
+    <div class="head">
+      <div>
+        <p class="dest" id="destName"></p>
+        <p class="score-label" id="scoreLabel"></p>
+      </div>
+      <div class="gauge" id="gauge"><span id="scoreVal"></span></div>
+    </div>
+    <p class="note" id="scoreWhy"></p>
+
+    <h2>Plazas en calle a 300 m</h2>
+    <div class="mix" id="mix"></div>
+    <ul class="legend" id="legend"></ul>
+
+    <h2>Avisos de sitio libre <small id="repCount"></small></h2>
+    <ul class="list" id="reports"></ul>
+
+    <h2>Parkings públicos cercanos</h2>
+    <ul class="list" id="parkings"></ul>
+
+    <p class="fine">Datos: Ayuntamiento de València (Geoportal, datos abiertos) · Mapa © OpenStreetMap. La probabilidad es una estimación orientativa por tipo de zona y hora, no una plaza confirmada.</p>
+  </div>
+</section>
+
+<button id="leave" class="leave" type="button">Dejo mi sitio aquí</button>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="config.js"></script>
+<script src="reports.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
