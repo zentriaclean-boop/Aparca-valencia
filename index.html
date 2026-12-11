@@ -58,9 +58,20 @@
 
     <p class="fine">Datos: Ayuntamiento de València (Geoportal, datos abiertos) · Mapa © OpenStreetMap. La probabilidad es una estimación orientativa por tipo de zona y hora, no una plaza confirmada.</p>
   </div>
+  <div class="foot"><button id="leave" class="leave" type="button">Dejo mi sitio aquí</button></div>
 </section>
 
-<button id="leave" class="leave" type="button">Dejo mi sitio aquí</button>
+<div id="nav" class="nav" hidden>
+  <div class="nav-row">
+    <span id="navText">Ir con:</span>
+    <button type="button" id="navClose" class="nav-x" aria-label="Cerrar">×</button>
+  </div>
+  <div class="nav-apps">
+    <a id="navG" target="_blank" rel="noopener">Google Maps</a>
+    <a id="navA" target="_blank" rel="noopener">Apple Maps</a>
+    <a id="navW" target="_blank" rel="noopener">Waze</a>
+  </div>
+</div>
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="vendor/leaflet/leaflet.js"></script>

@@ -39,7 +39,7 @@
         method: "POST", headers: { ...this.h(), Prefer: "return=minimal" },
         body: JSON.stringify({ lat: +lat.toFixed(6), lng: +lng.toFixed(6) })
       });
-      if (!r.ok) throw new Error("Supabase " + r.status);
+      if (!r.ok) throw new Error("Supabase " + r.status + " " + (await r.text()).slice(0, 200));
     }
   };
 

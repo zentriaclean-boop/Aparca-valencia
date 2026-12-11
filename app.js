@@ -143,11 +143,11 @@ function renderSheet() {
   const reps = state.reports.map(r => ({ ...r, d: dist(state.dest, [r.lat, r.lng]) })).sort((a, b) => a.d - b.d);
   $("repCount").textContent = Reports.shared ? "" : "(modo prueba: solo este móvil)";
   $("reports").innerHTML = reps.length
-    ? reps.map(r => `<li><span>${esc(fmtM(r.d))} del destino<span class="sub">${esc(ago(r.t))}</span></span><button class="go" data-ll="${r.lat},${r.lng}">Ir</button></li>`).join("")
+    ? reps.map(r => `<li><span>${esc(fmtM(r.d))} del destino<span class="sub">${esc(ago(r.t))}</span></span><button class="go" data-ll="${r.lat},${r.lng}" data-label="al sitio libre">Ir</button></li>`).join("")
     : `<li class="muted">Nadie ha avisado en los últimos ${C.REPORT_TTL_MIN} min.</li>`;
 
   const pks = state.parkings.map(p => ({ ...p, d: dist(state.dest, p.ll) })).sort((a, b) => a.d - b.d).slice(0, 4);
-  $("parkings").innerHTML = pks.map(p => `<li><span>${esc(p.name)}<span class="sub">${esc(fmtM(p.d))} · ${esc(p.addr)}</span></span><span class="num">${p.free == null ? '<span class="sub">sin dato</span>' : esc(p.free) + ' <span class="sub">libres</span>'}</span><button class="go" data-ll="${p.ll[0]},${p.ll[1]}">Ir</button></li>`).join("");
+  $("parkings").innerHTML = pks.map(p => `<li><span>${esc(p.name)}<span class="sub">${esc(fmtM(p.d))} · ${esc(p.addr)}</span></span><span class="num">${p.free == null ? '<span class="sub">sin dato</span>' : esc(p.free) + ' <span class="sub">libres</span>'}</span><button class="go" data-ll="${p.ll[0]},${p.ll[1]}" data-label="al parking ${esc(p.name)}">Ir</button></li>`).join("");
 }
 
 // ---------- Flujo ----------
@@ -170,13 +170,24 @@ async function refreshReports() {
   try { state.reports = await Reports.list(bbox(state.dest, 800)); } catch (e) { console.warn(e); state.reports = []; }
   renderReports();
 }
-function goTo(ll) {
+function goTo(ll, label) {
   if (guide) guide.remove();
   const from = state.me || state.dest;
   guide = L.polyline([from, ll], { color: "#ff5a1f", weight: 4, dashArray: "6 8" }).addTo(map);
   map.fitBounds(guide.getBounds(), { padding: [60, 60], maxZoom: 18 });
   $("sheet").classList.remove("big");
+  showNav(ll, label);
 }
+// Enlaces de navegación a apps externas (se abren fuera de la web)
+function showNav(ll, label) {
+  const [la, lo] = ll.map(n => n.toFixed(6));
+  $("navG").href = `https://www.google.com/maps/dir/?api=1&destination=${la},${lo}&travelmode=driving`;
+  $("navA").href = `https://maps.apple.com/?daddr=${la},${lo}&dirflg=d`;
+  $("navW").href = `https://waze.com/ul?ll=${la},${lo}&navigate=yes`;
+  $("navText").textContent = "Ir " + (label || "aquí") + " con:";
+  $("nav").hidden = false;
+}
+$("navClose").addEventListener("click", () => { $("nav").hidden = true; if (guide) { guide.remove(); guide = null; } });
 
 function geoOpts() { return { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }; }
 function updateMe(pos) {
@@ -204,7 +215,7 @@ function onArrive() {
     else text = "sin avisos cerca; revisa los parkings del panel";
   }
   $("arriveText").textContent = text; $("arrive").hidden = false;
-  if (target) goTo(target);
+  if (target) goTo(target, "a la opción más cercana");
   if (navigator.vibrate) navigator.vibrate(200);
 }
 
@@ -249,21 +260,29 @@ $("locate").addEventListener("click", () => {
 
 map.on("contextmenu", e => setDest([e.latlng.lat, e.latlng.lng], "Punto del mapa")); // pulsación larga
 
+// Evita avisos repetidos desde el mismo móvil: 1 cada 5 min.
+const COOLDOWN = 5 * 60000, CD_KEY = "av_last_leave";
+const lastLeave = () => { try { return +localStorage.getItem(CD_KEY) || 0; } catch { return 0; } };
 $("leave").addEventListener("click", () => {
   if (!navigator.geolocation) return toast("Este navegador no permite ubicación");
+  const wait = COOLDOWN - (Date.now() - lastLeave());
+  if (wait > 0) return toast(`Ya avisaste hace poco. Podrás volver a avisar en ${Math.ceil(wait / 60000)} min`);
+  $("leave").disabled = true;
   navigator.geolocation.getCurrentPosition(async pos => {
     updateMe(pos);
     try {
       await Reports.add(state.me[0], state.me[1]);
+      try { localStorage.setItem(CD_KEY, String(Date.now())); } catch {}
       toast("Gracias. Tu sitio se avisa durante " + C.REPORT_TTL_MIN + " min");
       await refreshReports(); renderSheet();
-    } catch (e) { toast("No se pudo enviar el aviso"); }
-  }, () => toast("Necesito tu ubicación para avisar del sitio"), geoOpts());
+    } catch (e) { toast(/fuera|spam|23514|P0001|400/.test(String(e)) ? "Aviso no aceptado (fuera de Valencia o repetido)" : "No se pudo enviar el aviso"); }
+    $("leave").disabled = false;
+  }, () => { $("leave").disabled = false; toast("Necesito tu ubicación para avisar del sitio"); }, geoOpts());
 });
 
 document.addEventListener("click", e => {
   const b = e.target.closest(".go"); if (!b) return;
-  goTo(b.dataset.ll.split(",").map(Number));
+  goTo(b.dataset.ll.split(",").map(Number), b.dataset.label);
 });
 const toggle = () => $("sheet").classList.toggle("big");
 $("grip").addEventListener("click", toggle);
