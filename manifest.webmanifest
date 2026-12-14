@@ -1,7 +1,7 @@
 {
-  "name": "Aparca Valencia",
+  "name": "Aparca",
   "short_name": "Aparca",
-  "description": "Encuentra dónde aparcar en Valencia",
+  "description": "Encuentra dónde aparcar",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -1,4 +1,4 @@
-# Aparca Valencia
+# Aparca
 
 Web app (instalable en el móvil) para encontrar aparcamiento en València.
 
