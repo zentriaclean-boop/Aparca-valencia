@@ -164,6 +164,7 @@ async function setDest(ll, name) {
   await refreshReports();
   renderOra(); renderSheet();
   startWatch();
+  Push.watch(ll).catch(e => console.warn(e));
 }
 // Avisos cerrados por este móvil (se ocultan aunque el servidor aún no lo refleje)
 const HID_KEY = "av_hidden";
@@ -352,6 +353,7 @@ function getCar() {
 }
 function setCar(c) {
   try { c ? localStorage.setItem(CAR_KEY, JSON.stringify(c)) : localStorage.removeItem(CAR_KEY); } catch {}
+  if (c) Push.unwatch();   // ya has aparcado: no más avisos de sitio
   renderCar();
 }
 function renderCar() {
@@ -399,6 +401,41 @@ document.addEventListener("click", e => {
 const toggle = () => $("sheet").classList.toggle("big");
 $("grip").addEventListener("click", toggle);
 $("grip").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggle(); } });
+
+// ---------- Interfaz de notificaciones ----------
+function renderPush() {
+  const box = $("pushBox"), st = Push.status();
+  const txt = {
+    install: ["Para recibir avisos con la app cerrada, añádela a la pantalla de inicio (Compartir → «Añadir a pantalla de inicio») y ábrela desde ahí.", ""],
+    unsupported: ["Este navegador no admite notificaciones.", ""],
+    denied: ["Notificaciones bloqueadas. Actívalas en Ajustes → Notificaciones → Aparca.", ""],
+    ask: ["Recibe un aviso cuando quede sitio libre cerca de tu destino, aunque tengas la app cerrada.", "Activar"],
+    on: ["Avisos activados: te avisaré de sitios libres cerca de tu destino durante 2 h.", "Desactivar"]
+  }[st.kind];
+  if (!txt) { box.hidden = true; return; }
+  box.hidden = false;
+  box.className = "pushbox" + (st.kind === "on" ? " on" : "");
+  box.innerHTML = `<span>${esc(txt[0])}</span>` + (txt[1] ? `<button type="button" id="pushBtn">${esc(txt[1])}</button>` : "");
+  const b = $("pushBtn");
+  if (b) b.onclick = async () => {
+    b.disabled = true;
+    try {
+      if (st.kind === "on") { await Push.disable(); toast("Avisos desactivados"); }
+      else { await Push.enable(); toast("Avisos activados"); }
+    } catch (e) { console.warn(e); toast("No se pudieron activar los avisos"); }
+    renderPush();
+  };
+}
+renderPush();
+
+// Abierta desde una notificación: ./?spot=lat,lng
+(() => {
+  const m = new URLSearchParams(location.search).get("spot");
+  if (!m) return;
+  const ll = m.split(",").map(Number);
+  history.replaceState(null, "", location.pathname);
+  if (ll.length === 2 && ll.every(Number.isFinite)) setDest(ll, "Sitio libre avisado").then(() => goTo(ll, "al sitio libre"));
+})();
 
 // Arranque
 loadParkings().then(() => { renderParkings(); renderSheet(); });

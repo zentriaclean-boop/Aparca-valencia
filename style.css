@@ -85,4 +85,8 @@ h2 small{color:var(--muted);font-weight:400}
 .act .go{color:var(--accent);font-size:14px}
 .carpin{width:30px;height:30px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:#121212;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.4);display:grid;place-items:center}
 .carpin b{transform:rotate(45deg);color:#fff;font:800 13px/1 system-ui,sans-serif}
+.pushbox{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px 12px;border-radius:12px;background:rgba(255,90,31,.1);font-size:14px;line-height:1.35}
+.pushbox button{flex:none;min-height:40px;padding:0 14px;border-radius:20px;border:0;background:var(--accent);color:#fff;font-weight:700;font-size:14px;cursor:pointer}
+.pushbox.on{background:rgba(31,157,85,.12)}
+.pushbox.on button{background:none;color:var(--muted);text-decoration:underline;padding:0 4px}
 [hidden]{display:none!important}
