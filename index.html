@@ -58,8 +58,27 @@
 
     <p class="fine">Datos: Ayuntamiento de València (Geoportal, datos abiertos) · Mapa © OpenStreetMap. La probabilidad es una estimación orientativa por tipo de zona y hora, no una plaza confirmada.</p>
   </div>
-  <div class="foot"><button id="leave" class="leave" type="button">Dejo mi sitio aquí</button></div>
+  <div class="foot">
+    <button id="car" class="car-btn" type="button">He aparcado aquí</button>
+    <button id="leave" class="leave" type="button">Dejo mi sitio</button>
+  </div>
 </section>
+
+<div id="alert" class="alert" role="alert" hidden>
+  <div class="alert-txt"><strong>¡Sitio libre!</strong> <span id="alertText"></span></div>
+  <div class="alert-act">
+    <button type="button" id="alertGo" class="pill pill-main">Ir</button>
+    <button type="button" id="alertX" class="pill" aria-label="Descartar">Descartar</button>
+  </div>
+</div>
+
+<div id="carAsk" class="alert ask" hidden>
+  <div class="alert-txt"><strong>Estás junto a tu coche.</strong> ¿Te vas? Avisa y otro conductor podrá usar tu sitio.</div>
+  <div class="alert-act">
+    <button type="button" id="carAskYes" class="pill pill-main">Dejo mi sitio</button>
+    <button type="button" id="carAskNo" class="pill">Ahora no</button>
+  </div>
+</div>
 
 <div id="nav" class="nav" hidden>
   <div class="nav-row">

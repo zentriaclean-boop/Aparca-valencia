@@ -143,7 +143,7 @@ function renderSheet() {
   const reps = state.reports.map(r => ({ ...r, d: dist(state.dest, [r.lat, r.lng]) })).sort((a, b) => a.d - b.d);
   $("repCount").textContent = Reports.shared ? "" : "(modo prueba: solo este móvil)";
   $("reports").innerHTML = reps.length
-    ? reps.map(r => `<li><span>${esc(fmtM(r.d))} del destino<span class="sub">${esc(ago(r.t))}</span></span><button class="go" data-ll="${r.lat},${r.lng}" data-label="al sitio libre">Ir</button></li>`).join("")
+    ? reps.map(r => `<li><span>${esc(fmtM(r.d))} del destino<span class="sub">${esc(ago(r.t))}</span></span><span class="act"><button class="close" data-id="${esc(r.id)}" data-kind="ocupado">Ocupado</button><button class="close" data-id="${esc(r.id)}" data-kind="cogido">Lo cogí</button><button class="go" data-ll="${r.lat},${r.lng}" data-label="al sitio libre">Ir</button></span></li>`).join("")
     : `<li class="muted">Nadie ha avisado en los últimos ${C.REPORT_TTL_MIN} min.</li>`;
 
   const pks = state.parkings.map(p => ({ ...p, d: dist(state.dest, p.ll) })).sort((a, b) => a.d - b.d).slice(0, 4);
@@ -165,24 +165,66 @@ async function setDest(ll, name) {
   renderOra(); renderSheet();
   startWatch();
 }
+// Avisos cerrados por este móvil (se ocultan aunque el servidor aún no lo refleje)
+const HID_KEY = "av_hidden";
+const hidden = new Set((() => { try { return JSON.parse(localStorage.getItem(HID_KEY) || "[]"); } catch { return []; } })());
+const saveHidden = () => { try { localStorage.setItem(HID_KEY, JSON.stringify([...hidden].slice(-200))); } catch {} };
+const seen = new Set();          // avisos ya mostrados/alertados
+let firstLoad = true, myLast = null; // myLast: mi último aviso, para no alertarme a mí mismo
+
 async function refreshReports() {
   if (!state.dest) return;
-  try { state.reports = await Reports.list(bbox(state.dest, 800)); } catch (e) { console.warn(e); state.reports = []; }
+  let list;
+  try { list = await Reports.list(bbox(state.dest, 800)); } catch (e) { console.warn(e); return; }
+  state.reports = list.filter(r => !hidden.has(String(r.id)));
   renderReports();
+  const fresh = state.reports.filter(r => !seen.has(String(r.id)));
+  fresh.forEach(r => seen.add(String(r.id)));
+  if (firstLoad) { firstLoad = false; return; }
+  const near = fresh
+    .filter(r => !(myLast && dist(myLast, [r.lat, r.lng]) < 40 && Date.now() - r.t < 120000))
+    .map(r => ({ ...r, d: dist(state.me || state.dest, [r.lat, r.lng]) }))
+    .filter(r => dist(state.dest, [r.lat, r.lng]) <= C.RADIUS_M + 200)
+    .sort((a, b) => a.d - b.d)[0];
+  if (near) alertSpot(near);
 }
-function goTo(ll, label) {
+
+// ---------- Alerta de sitio nuevo ----------
+let alertTarget = null;
+function beep() {
+  try {
+    const ac = beep.ac || (beep.ac = new (window.AudioContext || window.webkitAudioContext)());
+    [0, 0.18].forEach(t => {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.frequency.value = 880; g.gain.setValueAtTime(0.18, ac.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime + t + 0.15);
+      o.connect(g).connect(ac.destination); o.start(ac.currentTime + t); o.stop(ac.currentTime + t + 0.16);
+    });
+  } catch {}
+}
+function alertSpot(r) {
+  alertTarget = r;
+  $("alertText").textContent = `a ${fmtM(r.d)} de ti · ${ago(r.t)}`;
+  $("alert").hidden = false;
+  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  beep();
+}
+$("alertGo").addEventListener("click", () => { $("alert").hidden = true; if (alertTarget) goTo([alertTarget.lat, alertTarget.lng], "al sitio libre"); });
+$("alertX").addEventListener("click", () => { $("alert").hidden = true; });
+function goTo(ll, label, walk) {
   if (guide) guide.remove();
   const from = state.me || state.dest;
   guide = L.polyline([from, ll], { color: "#ff5a1f", weight: 4, dashArray: "6 8" }).addTo(map);
   map.fitBounds(guide.getBounds(), { padding: [60, 60], maxZoom: 18 });
   $("sheet").classList.remove("big");
-  showNav(ll, label);
+  showNav(ll, label, walk);
 }
 // Enlaces de navegación a apps externas (se abren fuera de la web)
-function showNav(ll, label) {
+function showNav(ll, label, walk) {
   const [la, lo] = ll.map(n => n.toFixed(6));
-  $("navG").href = `https://www.google.com/maps/dir/?api=1&destination=${la},${lo}&travelmode=driving`;
-  $("navA").href = `https://maps.apple.com/?daddr=${la},${lo}&dirflg=d`;
+  $("navG").href = `https://www.google.com/maps/dir/?api=1&destination=${la},${lo}&travelmode=${walk ? "walking" : "driving"}`;
+  $("navA").href = `https://maps.apple.com/?daddr=${la},${lo}&dirflg=${walk ? "w" : "d"}`;
+  $("navW").hidden = !!walk;
   $("navW").href = `https://waze.com/ul?ll=${la},${lo}&navigate=yes`;
   $("navText").textContent = "Ir " + (label || "aquí") + " con:";
   $("nav").hidden = false;
@@ -270,15 +312,85 @@ $("leave").addEventListener("click", () => {
   $("leave").disabled = true;
   navigator.geolocation.getCurrentPosition(async pos => {
     updateMe(pos);
+    // Si guardaste dónde aparcaste, el aviso va a la posición exacta del coche.
+    const car = getCar();
+    const spot = car && dist(state.me, [car.lat, car.lng]) < 300 ? [car.lat, car.lng] : state.me;
     try {
-      await Reports.add(state.me[0], state.me[1]);
+      await Reports.add(spot[0], spot[1]);
+      myLast = spot;
       try { localStorage.setItem(CD_KEY, String(Date.now())); } catch {}
+      setCar(null);
+      $("carAsk").hidden = true;
       toast("Gracias. Tu sitio se avisa durante " + C.REPORT_TTL_MIN + " min");
       await refreshReports(); renderSheet();
     } catch (e) { toast(/fuera|spam|23514|P0001|400/.test(String(e)) ? "Aviso no aceptado (fuera de Valencia o repetido)" : "No se pudo enviar el aviso"); }
     $("leave").disabled = false;
   }, () => { $("leave").disabled = false; toast("Necesito tu ubicación para avisar del sitio"); }, geoOpts());
 });
+
+// ---------- Confirmar avisos ----------
+document.addEventListener("click", async e => {
+  const b = e.target.closest(".close"); if (!b) return;
+  const id = b.dataset.id, kind = b.dataset.kind;
+  const r = state.reports.find(x => String(x.id) === id);
+  hidden.add(id); saveHidden();
+  state.reports = state.reports.filter(x => String(x.id) !== id);
+  renderReports(); renderSheet();
+  if (kind === "cogido" && r) setCar({ lat: r.lat, lng: r.lng, t: Date.now() });
+  toast(kind === "cogido" ? "¡Bien! Guardado dónde has aparcado" : "Gracias, aviso retirado");
+  try { await Reports.close(id, kind); } catch (err) { console.warn(err); }
+});
+
+// ---------- Mi coche ----------
+const CAR_KEY = "av_car";
+let carMarker;
+function getCar() {
+  try {
+    const c = JSON.parse(localStorage.getItem(CAR_KEY) || "null");
+    return c && Date.now() - c.t < 7 * 86400000 ? c : null;   // caduca a los 7 días
+  } catch { return null; }
+}
+function setCar(c) {
+  try { c ? localStorage.setItem(CAR_KEY, JSON.stringify(c)) : localStorage.removeItem(CAR_KEY); } catch {}
+  renderCar();
+}
+function renderCar() {
+  const c = getCar();
+  if (carMarker) { carMarker.remove(); carMarker = null; }
+  if (c) carMarker = L.marker([c.lat, c.lng], { icon: L.divIcon({ className: "", html: '<div class="carpin"><b>P</b></div>', iconSize: [30, 30], iconAnchor: [15, 34] }), title: "Mi coche" })
+    .bindPopup(`Tu coche · aparcado ${esc(ago(c.t))}`).addTo(map);
+  $("car").textContent = c ? "Mi coche" : "He aparcado aquí";
+}
+$("car").addEventListener("click", () => {
+  const c = getCar();
+  if (c) return goTo([c.lat, c.lng], "a tu coche", true);
+  if (!navigator.geolocation) return toast("Este navegador no permite ubicación");
+  navigator.geolocation.getCurrentPosition(pos => {
+    updateMe(pos);
+    setCar({ lat: state.me[0], lng: state.me[1], t: Date.now() });
+    toast("Guardado. Cuando te vayas, pulsa «Dejo mi sitio»");
+  }, () => toast("Necesito tu ubicación para guardar el coche"), geoOpts());
+});
+
+// Al abrir la app junto al coche, ofrecer avisar (lo más parecido a "automático" en web).
+async function checkNearCar() {
+  const c = getCar(); if (!c || !navigator.geolocation) return;
+  try {
+    const st = navigator.permissions && await navigator.permissions.query({ name: "geolocation" });
+    if (st && st.state !== "granted") return;   // no molestar con el permiso al abrir
+  } catch {}
+  navigator.geolocation.getCurrentPosition(pos => {
+    updateMe(pos);
+    const asked = +sessionStorage.getItem("av_asked") || 0;
+    if (dist(state.me, [c.lat, c.lng]) <= 60 && Date.now() - asked > 10 * 60000) {
+      $("carAsk").hidden = false;
+      try { sessionStorage.setItem("av_asked", String(Date.now())); } catch {}
+    }
+  }, () => {}, geoOpts());
+}
+$("carAskYes").addEventListener("click", () => { $("carAsk").hidden = true; $("leave").click(); });
+$("carAskNo").addEventListener("click", () => { $("carAsk").hidden = true; });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { checkNearCar(); refreshReports().then(renderSheet); } });
 
 document.addEventListener("click", e => {
   const b = e.target.closest(".go"); if (!b) return;
@@ -290,6 +402,9 @@ $("grip").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === 
 
 // Arranque
 loadParkings().then(() => { renderParkings(); renderSheet(); });
-setInterval(async () => { await loadParkings(); renderParkings(); await refreshReports(); renderSheet(); }, 120000);
+renderCar(); checkNearCar();
+setInterval(async () => { await loadParkings(); renderParkings(); renderSheet(); }, 120000);
+// Avisos: cada 20 s mientras la app está en pantalla y hay destino.
+setInterval(async () => { if (!document.hidden && state.dest) { await refreshReports(); renderSheet(); } }, 20000);
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 }

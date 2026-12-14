@@ -40,9 +40,22 @@
         body: JSON.stringify({ lat: +lat.toFixed(6), lng: +lng.toFixed(6) })
       });
       if (!r.ok) throw new Error("Supabase " + r.status + " " + (await r.text()).slice(0, 200));
+    },
+    async close(id, kind) {
+      const r = await fetch(`${C.SUPABASE_URL}/rest/v1/rpc/close_report`, {
+        method: "POST", headers: this.h(),
+        body: JSON.stringify({ p_id: Number(id), p_kind: kind })
+      });
+      if (!r.ok) throw new Error("Supabase " + r.status);
     }
   };
+  local.close = async function (id) { this.write(this.read().filter(r => r.id !== String(id))); };
 
   const impl = shared ? remote : local;
-  window.Reports = { shared, list: b => impl.list(b), add: (lat, lng) => impl.add(lat, lng) };
+  window.Reports = {
+    shared,
+    list: b => impl.list(b),
+    add: (lat, lng) => impl.add(lat, lng),
+    close: (id, kind) => impl.close(id, kind)
+  };
 })();
