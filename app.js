@@ -506,5 +506,13 @@ renderCar(); checkNearCar();
 setInterval(async () => { await loadParkings(); renderParkings(); renderSheet(); }, 120000);
 // Avisos: cada 20 s mientras la app está en pantalla y hay destino.
 setInterval(async () => { if (!document.hidden && state.dest) { await refreshReports(); renderSheet(); } }, 20000);
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => {
+    r.update().catch(() => {});
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) r.update().catch(() => {}); });
+  }).catch(() => {});
+  // Cuando se instala una versión nueva, recargar una vez para usarla.
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } });
+}
 }
