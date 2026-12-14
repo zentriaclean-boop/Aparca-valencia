@@ -363,16 +363,21 @@ function renderCar() {
     .bindPopup(`Tu coche · aparcado ${esc(ago(c.t))}`).addTo(map);
   $("car").textContent = c ? "Mi coche" : "He aparcado aquí";
 }
-$("car").addEventListener("click", () => {
-  const c = getCar();
-  if (c) return goTo([c.lat, c.lng], "a tu coche", true);
+function saveCarHere() {
   if (!navigator.geolocation) return toast("Este navegador no permite ubicación");
   navigator.geolocation.getCurrentPosition(pos => {
     updateMe(pos);
     setCar({ lat: state.me[0], lng: state.me[1], t: Date.now() });
     toast("Guardado. Cuando te vayas, pulsa «Dejo mi sitio»");
   }, () => toast("Necesito tu ubicación para guardar el coche"), geoOpts());
-});
+}
+function findCar() {
+  const c = getCar();
+  if (!c) return toast("No tienes el coche guardado. Al aparcar, pulsa «He aparcado aquí»");
+  map.setView([c.lat, c.lng], 18);
+  goTo([c.lat, c.lng], "a tu coche", true);
+}
+$("car").addEventListener("click", () => getCar() ? findCar() : saveCarHere());
 
 // Al abrir la app junto al coche, ofrecer avisar (lo más parecido a "automático" en web).
 async function checkNearCar() {
@@ -436,6 +441,64 @@ renderPush();
   history.replaceState(null, "", location.pathname);
   if (ll.length === 2 && ll.every(Number.isFinite)) setDest(ll, "Sitio libre avisado").then(() => goTo(ll, "al sitio libre"));
 })();
+
+// ---------- Menú ----------
+function menuLabels() {
+  const c = getCar(), st = Push.status().kind;
+  $("ms-car").textContent = c ? ago(c.t).replace("hace ", "hace\u00a0") : "sin guardar";
+  $("m-forget").disabled = !c;
+  $("ms-park").textContent = c ? "sustituye" : "";
+  $("ms-reports").textContent = state.dest ? String(state.reports.length) : "";
+  $("ms-push").textContent = { on: "activadas", ask: "desactivadas", denied: "bloqueadas", install: "requiere instalar", unsupported: "no disponible" }[st] || "";
+}
+function openMenu() {
+  menuLabels();
+  $("menu").hidden = false; $("menuBack").hidden = false;
+  $("menuBtn").setAttribute("aria-expanded", "true");
+  $("m-search").focus();
+}
+function closeMenu() {
+  $("menu").hidden = true; $("menuBack").hidden = true;
+  $("menuBtn").setAttribute("aria-expanded", "false");
+}
+function showSection(id) {
+  if (!state.dest) return toast("Primero busca un destino o usa tu ubicación");
+  $("sheet").classList.add("big");
+  setTimeout(() => $(id).scrollIntoView({ behavior: "smooth", block: "start" }), 260);
+}
+const MENU = {
+  search: () => { $("q").focus(); $("q").select(); },
+  here: () => $("locate").click(),
+  car: findCar,
+  park: saveCarHere,
+  leave: () => $("leave").click(),
+  forget: () => { setCar(null); toast("Coche olvidado"); },
+  reports: () => showSection("secReports"),
+  parkings: () => showSection("secParkings"),
+  push: async () => {
+    const st = Push.status().kind;
+    if (st === "ask" || st === "on") {
+      try { st === "on" ? await Push.disable() : await Push.enable(); toast(st === "on" ? "Notificaciones desactivadas" : "Notificaciones activadas"); }
+      catch (e) { toast("No se pudieron activar las notificaciones"); }
+      renderPush();
+    } else toast({ install: "Añade la app a la pantalla de inicio y ábrela desde ahí", denied: "Están bloqueadas: actívalas en Ajustes → Notificaciones", unsupported: "Este navegador no admite notificaciones" }[st] || "No disponible");
+  },
+  help: () => { $("help").hidden = false; $("helpClose").focus(); }
+};
+$("menuBtn").addEventListener("click", openMenu);
+$("menuClose").addEventListener("click", closeMenu);
+$("menuBack").addEventListener("click", closeMenu);
+$("menu").addEventListener("click", e => {
+  const b = e.target.closest("button[data-m]"); if (!b || b.disabled) return;
+  closeMenu();
+  MENU[b.dataset.m]();
+});
+$("helpClose").addEventListener("click", () => { $("help").hidden = true; });
+$("help").addEventListener("click", e => { if (e.target.id === "help") $("help").hidden = true; });
+document.addEventListener("keydown", e => {
+  if (e.key !== "Escape") return;
+  if (!$("help").hidden) $("help").hidden = true; else if (!$("menu").hidden) { closeMenu(); $("menuBtn").focus(); }
+});
 
 // Arranque
 loadParkings().then(() => { renderParkings(); renderSheet(); });

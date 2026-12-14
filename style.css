@@ -89,4 +89,25 @@ h2 small{color:var(--muted);font-weight:400}
 .pushbox button{flex:none;min-height:40px;padding:0 14px;border-radius:20px;border:0;background:var(--accent);color:#fff;font-weight:700;font-size:14px;cursor:pointer}
 .pushbox.on{background:rgba(31,157,85,.12)}
 .pushbox.on button{background:none;color:var(--muted);text-decoration:underline;padding:0 4px}
+.menu-btn{background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.menu-back{position:fixed;inset:0;z-index:1190;background:rgba(0,0,0,.35)}
+.menu{position:fixed;z-index:1200;top:0;bottom:0;left:0;width:min(320px,86vw);background:var(--bg);color:var(--ink);box-shadow:6px 0 28px rgba(0,0,0,.25);padding:calc(env(safe-area-inset-top) + 12px) 10px calc(env(safe-area-inset-bottom) + 12px);overflow-y:auto;animation:slide .2s ease-out}
+@keyframes slide{from{transform:translateX(-100%)}}
+.menu-head{display:flex;align-items:center;gap:10px;padding:4px 8px 14px;border-bottom:1px solid var(--line);margin-bottom:6px}
+.menu-head img{border-radius:9px}
+.menu-head strong{flex:1;font-size:18px}
+.menu-list{list-style:none;margin:0;padding:0}
+.menu-list button{width:100%;display:flex;align-items:center;gap:14px;min-height:52px;padding:0 10px;border:0;border-radius:12px;background:none;color:var(--ink);font-size:16px;text-align:left;cursor:pointer}
+.menu-list button:hover,.menu-list button:focus-visible{background:rgba(127,127,127,.12);outline:none}
+.menu-list button svg{flex:none;color:var(--accent)}
+.menu-list button span{flex:1}
+.menu-list small{color:var(--muted);font-size:13px;white-space:nowrap}
+.menu-list button:disabled{opacity:.4;cursor:default}
+.dialog{position:fixed;inset:0;z-index:1300;background:rgba(0,0,0,.45);display:grid;place-items:center;padding:16px}
+.dialog-box{background:var(--bg);color:var(--ink);border-radius:20px;padding:22px 20px;max-width:460px;max-height:86vh;overflow-y:auto;box-shadow:0 12px 40px rgba(0,0,0,.3)}
+.dialog-box h2{font-size:22px;margin:0 0 10px}
+.dialog-box ol{padding-left:20px;margin:0}
+.dialog-box li{margin:0 0 10px}
+.dialog-box .leave{width:100%;margin-top:8px}
+@media (prefers-reduced-motion:reduce){.menu{animation:none}}
 [hidden]{display:none!important}
