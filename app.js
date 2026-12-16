@@ -337,7 +337,13 @@ document.addEventListener("click", async e => {
   hidden.add(id); saveHidden();
   state.reports = state.reports.filter(x => String(x.id) !== id);
   renderReports(); renderSheet();
-  if (kind === "cogido" && r) setCar({ lat: r.lat, lng: r.lng, t: Date.now() });
+  if (kind === "cogido" && r) {
+    setCar({ lat: r.lat, lng: r.lng, t: Date.now() });     // provisional: donde se avisó
+    precisePosition(pos => {                               // mejor: donde estás tú, si estás en el sitio
+      if (dist([pos.coords.latitude, pos.coords.longitude], [r.lat, r.lng]) < 80)
+        setCar({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy), t: Date.now() });
+    }, () => {});
+  }
   toast(kind === "cogido" ? "¡Bien! Guardado dónde has aparcado" : "Gracias, aviso retirado");
   try { await Reports.close(id, kind); } catch (err) { console.warn(err); }
 });
@@ -359,23 +365,57 @@ function setCar(c) {
 function renderCar() {
   const c = getCar();
   if (carMarker) { carMarker.remove(); carMarker = null; }
-  if (c) carMarker = L.marker([c.lat, c.lng], { icon: L.divIcon({ className: "", html: '<div class="carpin"><b>P</b></div>', iconSize: [30, 30], iconAnchor: [15, 34] }), title: "Mi coche" })
-    .bindPopup(`Tu coche · aparcado ${esc(ago(c.t))}`).addTo(map);
+  if (c) {
+    carMarker = L.marker([c.lat, c.lng], { draggable: true, autoPan: true, icon: L.divIcon({ className: "", html: '<div class="carpin"><b>P</b></div>', iconSize: [30, 30], iconAnchor: [15, 34] }), title: "Mi coche (arrastra para corregir)" })
+      .bindPopup(`Tu coche · aparcado ${esc(ago(c.t))}<br><small>Mantén pulsada y arrastra la P para corregir</small>`).addTo(map);
+    carMarker.on("dragend", () => {
+      const ll = carMarker.getLatLng();
+      try { localStorage.setItem(CAR_KEY, JSON.stringify({ ...c, lat: ll.lat, lng: ll.lng, acc: 0 })); } catch {}
+      toast("Posición del coche corregida");
+    });
+  }
   $("car").textContent = c ? "Mi coche" : "He aparcado aquí";
+}
+// Posición precisa: escucha el GPS hasta ±15 m o 10 s y se queda con la mejor lectura.
+// La primera lectura del móvil suele venir de wifi/antenas, con 30-100 m de error.
+function precisePosition(onDone, onFail) {
+  if (!navigator.geolocation) return onFail();
+  let best = null, id = null, timer = null, done = false;
+  const finish = () => {
+    if (done) return; done = true;
+    navigator.geolocation.clearWatch(id); clearTimeout(timer);
+    best ? onDone(best) : onFail();
+  };
+  id = navigator.geolocation.watchPosition(pos => {
+    if (!best || pos.coords.accuracy < best.coords.accuracy) best = pos;
+    updateMe(best);
+    toast(`Afinando posición… ±${Math.round(best.coords.accuracy)} m`, 11000);
+    if (best.coords.accuracy <= 15) finish();
+  }, () => { if (!best) finish(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+  timer = setTimeout(finish, 10000);
 }
 function saveCarHere() {
   if (!navigator.geolocation) return toast("Este navegador no permite ubicación");
-  navigator.geolocation.getCurrentPosition(pos => {
-    updateMe(pos);
-    setCar({ lat: state.me[0], lng: state.me[1], t: Date.now() });
-    toast("Guardado. Cuando te vayas, pulsa «Dejo mi sitio»");
-  }, () => toast("Necesito tu ubicación para guardar el coche"), geoOpts());
+  toast("Buscando tu posición exacta…", 11000);
+  precisePosition(pos => {
+    const acc = Math.round(pos.coords.accuracy);
+    setCar({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc, t: Date.now() });
+    map.setView([pos.coords.latitude, pos.coords.longitude], 18);
+    toast(acc > 25
+      ? `Guardado con ±${acc} m. Si la P no está en tu coche, arrástrala al sitio exacto`
+      : "Coche guardado. Puedes arrastrar la P si hace falta", 4500);
+  }, () => toast("Necesito tu ubicación para guardar el coche"));
 }
 function findCar() {
   const c = getCar();
   if (!c) return toast("No tienes el coche guardado. Al aparcar, pulsa «He aparcado aquí»");
   map.setView([c.lat, c.lng], 18);
   goTo([c.lat, c.lng], "a tu coche", true);
+  // Recalcular la ruta desde donde estás ahora, no desde una posición antigua
+  if (navigator.geolocation) navigator.geolocation.getCurrentPosition(pos => {
+    updateMe(pos);
+    goTo([c.lat, c.lng], "a tu coche", true);
+  }, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 });
 }
 $("car").addEventListener("click", () => getCar() ? findCar() : saveCarHere());
 
