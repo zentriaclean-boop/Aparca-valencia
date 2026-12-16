@@ -2,7 +2,9 @@
 const C = window.APP_CONFIG;
 const GEO = "https://geoportal.valencia.es/server/rest/services/OPENDATA/Trafico/MapServer";
 const VLC = [39.4699, -0.3763];
-const VIEWBOX = "-0.4320,39.5300,-0.2700,39.2800"; // término municipal aprox.
+const SPAIN = [40.2, -3.7];
+// Ciudades con datos municipales completos (zonas ORA + ocupación de parkings)
+const isVlc = ll => ll[0] > 39.27 && ll[0] < 39.53 && ll[1] > -0.44 && ll[1] < -0.27;
 const ORA = {
   Azul:     { css: "var(--azul)",     hex: "#1f6fe0", name: "Azul (rotación, pago)" },
   Naranja:  { css: "var(--naranja)",  hex: "#ff8a00", name: "Naranja (mixta)" },
@@ -24,7 +26,7 @@ const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 
 const bbox = (c, m) => { const dLa = m / 111320, dLo = m / (111320 * Math.cos(c[0] * Math.PI / 180)); return { s: c[0] - dLa, n: c[0] + dLa, w: c[1] - dLo, e: c[1] + dLo }; };
 
 // ---------- Mapa ----------
-const map = L.map("map", { zoomControl: false, preferCanvas: true }).setView(VLC, 14);
+const map = L.map("map", { zoomControl: false, preferCanvas: true }).setView(SPAIN, 6);
 L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
 const oraLayer = L.layerGroup().addTo(map);
 const pkLayer = L.layerGroup().addTo(map);
@@ -46,6 +48,29 @@ async function loadParkings() {
     });
   } catch (e) { console.warn(e); state.parkings = []; }
 }
+
+// Parkings de OpenStreetMap (toda España): ubicación y capacidad, sin ocupación en tiempo real.
+// Se descargan una vez (scripts/osm-parkings.py) y se publican con la app, troceados en
+// cuadrículas de 0,25°: data/parkings/<lat>_<lng>.json con filas [lat, lng, nombre, tipo, plazas, pago].
+const TILE = 0.25, tileCache = new Map();
+const tileKey = (la, lo) => (Math.floor(la / TILE) * TILE).toFixed(2) + "_" + (Math.floor(lo / TILE) * TILE).toFixed(2);
+async function loadTile(k) {
+  if (!tileCache.has(k)) tileCache.set(k, fetch(`data/parkings/${k}.json`).then(r => r.ok ? r.json() : []).catch(() => []));
+  return tileCache.get(k);
+}
+async function loadOsmParkings(c) {
+  const b = bbox(c, 1500);
+  const keys = new Set([[b.s, b.w], [b.s, b.e], [b.n, b.w], [b.n, b.e]].map(([la, lo]) => tileKey(la, lo)));
+  const rows = (await Promise.all([...keys].map(loadTile))).flat();
+  const KIND = { u: "Parking subterráneo", m: "Parking en altura", s: "Aparcamiento" };
+  return rows.map(([lat, lng, name, k, cap, fee]) => {
+    const kind = KIND[k] || "Aparcamiento";
+    return { name: name || kind, addr: [name ? kind : "", cap ? cap + " plazas" : "", fee === 0 ? "gratuito" : fee === 1 ? "de pago" : ""].filter(Boolean).join(" · "),
+             total: cap || null, free: null, ll: [lat, lng], osm: true };
+  }).filter(p => dist(c, p.ll) < 1500)
+    .filter(p => !state.parkings.some(m => dist(m.ll, p.ll) < 80));   // sin duplicar los municipales
+}
+const allParkings = () => state.parkings.concat(state.osm || []);
 
 async function loadOra(c) {
   const b = bbox(c, C.RADIUS_M);
@@ -106,11 +131,11 @@ function renderOra() {
 }
 function renderParkings() {
   pkLayer.clearLayers();
-  for (const p of state.parkings) {
+  for (const p of allParkings()) {
     const txt = p.free == null ? "P" : p.free;
     const bg = p.free == null ? "#6b6b6b" : p.free === 0 ? "#d93025" : p.free < 20 ? "#ff8a00" : "#1f9d55";
     const icon = L.divIcon({ className: "", html: `<div class="pk" style="background:${bg};width:34px;height:26px">${esc(txt)}</div>`, iconSize: [34, 26] });
-    L.marker(p.ll, { icon, title: p.name }).bindPopup(`<b>${esc(p.name)}</b><br>${esc(p.addr)}<br>${p.free == null ? "Sin dato en tiempo real" : esc(p.free) + " libres de " + esc(p.total)}`).addTo(pkLayer);
+    L.marker(p.ll, { icon, title: p.name }).bindPopup(`<b>${esc(p.name)}</b><br>${esc(p.addr)}<br>${p.free == null ? (p.osm ? "Sin ocupación en tiempo real (OpenStreetMap)" : "Sin dato en tiempo real") : esc(p.free) + " libres de " + esc(p.total)}`).addTo(pkLayer);
   }
 }
 function renderReports() {
@@ -126,19 +151,26 @@ function renderSheet() {
   const counts = { Azul: 0, Naranja: 0, Blanco: 0, Verde: 0, Amarillo: 0 };
   for (const s of state.ora) if (s.color in counts) counts[s.color]++;
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  const est = estimate(counts, state.reports.length);
-
+  const covered = isVlc(state.dest);
   $("destName").textContent = state.destName;
-  $("scoreLabel").textContent = est.label + " · estimación";
-  $("scoreVal").textContent = est.score + "%";
-  $("gauge").style.setProperty("--p", est.score);
-  $("gauge").style.setProperty("--c", est.color);
-  $("scoreWhy").textContent = est.why;
+  if (covered) {
+    const est = estimate(counts, state.reports.length);
+    $("scoreLabel").textContent = est.label + " · estimación";
+    $("scoreVal").textContent = est.score + "%";
+    $("gauge").style.setProperty("--p", est.score);
+    $("gauge").style.setProperty("--c", est.color);
+    $("scoreWhy").textContent = est.why;
+  } else {
+    $("scoreLabel").textContent = "Sin datos de calle en esta zona";
+    $("scoreVal").textContent = "—";
+    $("gauge").style.setProperty("--p", 0);
+    $("scoreWhy").textContent = "De momento las zonas reguladas y la estimación solo están en València. Aquí tienes los avisos de otros conductores y los parkings cercanos.";
+  }
 
   $("mix").innerHTML = total ? Object.keys(counts).map(k => `<i style="width:${counts[k] / total * 100}%;background:${ORA[k].css}"></i>`).join("") : "";
   $("legend").innerHTML = total
     ? Object.keys(counts).filter(k => counts[k]).map(k => `<li><span class="dot" style="background:${ORA[k].css}"></span>${esc(ORA[k].name)}: <b>${counts[k]}</b></li>`).join("")
-    : "<li>No hay plazas ORA registradas en este radio.</li>";
+    : `<li>${covered ? "No hay plazas ORA registradas en este radio." : "Aún no hay datos de zonas reguladas para esta ciudad."}</li>`;
 
   const reps = state.reports.map(r => ({ ...r, d: dist(state.dest, [r.lat, r.lng]) })).sort((a, b) => a.d - b.d);
   $("repCount").textContent = Reports.shared ? "" : "(modo prueba: solo este móvil)";
@@ -146,8 +178,9 @@ function renderSheet() {
     ? reps.map(r => `<li><span>${esc(fmtM(r.d))} del destino<span class="sub">${esc(ago(r.t))}</span></span><span class="act"><button class="close" data-id="${esc(r.id)}" data-kind="ocupado">Ocupado</button><button class="close" data-id="${esc(r.id)}" data-kind="cogido">Lo cogí</button><button class="go" data-ll="${r.lat},${r.lng}" data-label="al sitio libre">Ir</button></span></li>`).join("")
     : `<li class="muted">Nadie ha avisado en los últimos ${C.REPORT_TTL_MIN} min.</li>`;
 
-  const pks = state.parkings.map(p => ({ ...p, d: dist(state.dest, p.ll) })).sort((a, b) => a.d - b.d).slice(0, 4);
-  $("parkings").innerHTML = pks.map(p => `<li><span>${esc(p.name)}<span class="sub">${esc(fmtM(p.d))} · ${esc(p.addr)}</span></span><span class="num">${p.free == null ? '<span class="sub">sin dato</span>' : esc(p.free) + ' <span class="sub">libres</span>'}</span><button class="go" data-ll="${p.ll[0]},${p.ll[1]}" data-label="al parking ${esc(p.name)}">Ir</button></li>`).join("");
+  const pks = allParkings().map(p => ({ ...p, d: dist(state.dest, p.ll) })).filter(p => p.d < 1500).sort((a, b) => a.d - b.d).slice(0, 5);
+  $("parkings").innerHTML = pks.length ? pks.map(p => `<li><span>${esc(p.name)}<span class="sub">${esc(fmtM(p.d))}${p.addr ? " · " + esc(p.addr) : ""}</span></span><span class="num">${p.free == null ? '<span class="sub">sin dato</span>' : esc(p.free) + ' <span class="sub">libres</span>'}</span><button class="go" data-ll="${p.ll[0]},${p.ll[1]}" data-label="al parking ${esc(p.name)}">Ir</button></li>`).join("")
+    : '<li class="muted">No hay parkings públicos registrados cerca.</li>';
 }
 
 // ---------- Flujo ----------
@@ -160,7 +193,11 @@ async function setDest(ll, name) {
   map.setView(ll, 17);
   $("empty").hidden = true; $("info").hidden = false;
   $("destName").textContent = name; $("scoreLabel").textContent = "Cargando datos…";
-  try { state.ora = await loadOra(ll); } catch (e) { console.warn(e); state.ora = []; toast("No se pudo cargar el mapa ORA"); }
+  const osmP = loadOsmParkings(ll);
+  if (isVlc(ll)) { try { state.ora = await loadOra(ll); } catch (e) { console.warn(e); state.ora = []; toast("No se pudo cargar el mapa ORA"); } }
+  else state.ora = [];
+  state.osm = await osmP;
+  renderParkings();
   await refreshReports();
   renderOra(); renderSheet();
   startWatch();
@@ -252,9 +289,9 @@ function onArrive() {
     const act = oraActive();
     const good = state.ora.filter(s => s.color === "Blanco" || (s.color === "Azul") || (!act && s.color === "Naranja"));
     const best = good.map(s => ({ ll: s.ll, d: dist(state.me, s.ll), c: s.color })).sort((a, b) => a.d - b.d)[0];
-    const pk = state.parkings.filter(p => p.free > 0).map(p => ({ ...p, d: dist(state.me, p.ll) })).sort((a, b) => a.d - b.d)[0];
+    const pk = allParkings().filter(p => p.free > 0 || (p.osm && p.free == null)).map(p => ({ ...p, d: dist(state.me, p.ll) })).sort((a, b) => a.d - b.d)[0];
     if (best) { text = `zona ${best.c === "Blanco" ? "blanca" : best.c.toLowerCase()} más cercana a ${fmtM(best.d)}`; target = best.ll; }
-    else if (pk) { text = `parking ${pk.name} con ${pk.free} libres a ${fmtM(pk.d)}`; target = pk.ll; }
+    else if (pk) { text = pk.free != null ? `parking ${pk.name} con ${pk.free} libres a ${fmtM(pk.d)}` : `${pk.name} a ${fmtM(pk.d)}`; target = pk.ll; }
     else text = "sin avisos cerca; revisa los parkings del panel";
   }
   $("arriveText").textContent = text; $("arrive").hidden = false;
@@ -267,13 +304,15 @@ let searchTimer, searchCtl;
 async function search(q) {
   if (searchCtl) searchCtl.abort();
   searchCtl = new AbortController();
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=es&countrycodes=es&viewbox=${VIEWBOX}&bounded=1&q=${encodeURIComponent(q)}`;
+  const b = map.getBounds();   // prioriza lo que estás viendo, pero busca en toda España
+  const vb = [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()].map(n => n.toFixed(4)).join(",");
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=es&countrycodes=es&viewbox=${vb}&bounded=0&q=${encodeURIComponent(q)}`;
   try {
     const res = await (await fetch(url, { signal: searchCtl.signal })).json();
     const ul = $("results");
     ul.innerHTML = res.length
       ? res.map((r, i) => `<li tabindex="0" data-i="${i}">${esc(r.name || r.display_name.split(",")[0])}<small>${esc(r.display_name.split(",").slice(1, 4).join(","))}</small></li>`).join("")
-      : "<li>Sin resultados en Valencia</li>";
+      : "<li>Sin resultados</li>";
     ul.hidden = false;
     ul.onclick = e => {
       const li = e.target.closest("li[data-i]"); if (!li) return;
@@ -324,7 +363,7 @@ $("leave").addEventListener("click", () => {
       $("carAsk").hidden = true;
       toast("Gracias. Tu sitio se avisa durante " + C.REPORT_TTL_MIN + " min");
       await refreshReports(); renderSheet();
-    } catch (e) { toast(/fuera|spam|23514|P0001|400/.test(String(e)) ? "Aviso no aceptado (fuera de Valencia o repetido)" : "No se pudo enviar el aviso"); }
+    } catch (e) { toast(/fuera|spam|23514|P0001|400/.test(String(e)) ? "Aviso no aceptado (repetido o fuera de España)" : "No se pudo enviar el aviso"); }
     $("leave").disabled = false;
   }, () => { $("leave").disabled = false; toast("Necesito tu ubicación para avisar del sitio"); }, geoOpts());
 });
@@ -543,6 +582,12 @@ document.addEventListener("keydown", e => {
 // Arranque
 loadParkings().then(() => { renderParkings(); renderSheet(); });
 renderCar(); checkNearCar();
+(async () => {   // centrar el mapa en ti si ya diste permiso; si no, se ve España entera
+  try {
+    const st = navigator.permissions && await navigator.permissions.query({ name: "geolocation" });
+    if (st && st.state === "granted") navigator.geolocation.getCurrentPosition(pos => { updateMe(pos); if (!state.dest) map.setView(state.me, 15); }, () => {}, geoOpts());
+  } catch {}
+})();
 setInterval(async () => { await loadParkings(); renderParkings(); renderSheet(); }, 120000);
 // Avisos: cada 20 s mientras la app está en pantalla y hay destino.
 setInterval(async () => { if (!document.hidden && state.dest) { await refreshReports(); renderSheet(); } }, 20000);
