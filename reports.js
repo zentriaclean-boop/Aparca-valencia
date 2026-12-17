@@ -39,7 +39,7 @@
         method: "POST", headers: { ...this.h(), Prefer: "return=minimal" },
         body: JSON.stringify({ lat: +lat.toFixed(6), lng: +lng.toFixed(6) })
       });
-      if (!r.ok) throw new Error("Supabase " + r.status + " " + (await r.text()).slice(0, 200));
+      if (!r.ok) throw new Error("Supabase " + r.status + " " + (await r.text()).slice(0, 600));
     },
     async close(id, kind) {
       const r = await fetch(`${C.SUPABASE_URL}/rest/v1/rpc/close_report`, {

@@ -337,7 +337,7 @@ function onArrive() {
   else {
     const good = state.ora.filter(s => segP(s) >= 0.008);
     const best = good.map(s => ({ ll: s.ll, d: dist(state.me, s.ll), c: s.t })).sort((a, b) => a.d - b.d)[0];
-    const pk = allParkings().filter(p => p.free > 0 || (p.osm && p.free == null)).map(p => ({ ...p, d: dist(state.me, p.ll) })).sort((a, b) => a.d - b.d)[0];
+    const pk = allParkings().filter(p => p.free > 0 || (p.osm && p.free == null)).map(p => ({ ...p, d: dist(state.me, p.ll) })).filter(p => p.d < 1500).sort((a, b) => a.d - b.d)[0];
     if (best) { text = `zona ${ORA[best.c].short} más cercana a ${fmtM(best.d)}`; target = best.ll; }
     else if (pk) { text = pk.free != null ? `parking ${pk.name} con ${pk.free} libres a ${fmtM(pk.d)}` : `${pk.name} a ${fmtM(pk.d)}`; target = pk.ll; }
     else text = "sin avisos cerca; revisa los parkings del panel";
@@ -411,7 +411,14 @@ $("leave").addEventListener("click", () => {
       $("carAsk").hidden = true;
       toast("Gracias. Tu sitio se avisa durante " + C.REPORT_TTL_MIN + " min");
       await refreshReports(); renderSheet();
-    } catch (e) { toast(/fuera|spam|23514|P0001|400/.test(String(e)) ? "Aviso no aceptado (repetido o fuera de España)" : "No se pudo enviar el aviso"); }
+    } catch (e) {
+      const m = String(e), ck = (m.match(/constraint \\?"?([a-z_]+)/) || [])[1];
+      toast(/aviso repetido/.test(m) ? "Ya hay un aviso en este mismo sitio (últimos 3 min)"
+        : /demasiados/.test(m) ? "Hay demasiados avisos ahora mismo. Prueba en un minuto"
+        : /23514|check constraint/.test(m) ? `El servidor no acepta avisos en esta zona (${ck || "límite"})`
+        : "No se pudo enviar el aviso", 6000);
+      console.warn(e);
+    }
     $("leave").disabled = false;
   }, () => { $("leave").disabled = false; toast("Necesito tu ubicación para avisar del sitio"); }, geoOpts());
 });
