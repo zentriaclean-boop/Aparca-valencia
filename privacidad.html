@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Política de privacidad · Aparca</title>
+<meta name="description" content="Política de privacidad de la app Aparca.">
+<link rel="icon" href="icon.svg">
+<style>
+  :root{--bg:#fff;--ink:#121212;--muted:#5d5d5d;--line:#e6e6e6;--accent:#ff5a1f;color-scheme:light dark}
+  @media (prefers-color-scheme:dark){:root{--bg:#141414;--ink:#f2f2f2;--muted:#a8a8a8;--line:#2c2c2c}}
+  body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  main{max-width:720px;margin:0 auto;padding:24px 18px calc(40px + env(safe-area-inset-bottom))}
+  h1{font-size:1.6rem;margin:.2em 0}
+  h2{font-size:1.1rem;margin:1.8em 0 .4em;padding-top:.6em;border-top:1px solid var(--line)}
+  p,li{color:var(--ink)} .muted{color:var(--muted);font-size:.9rem}
+  table{border-collapse:collapse;width:100%;font-size:.92rem} td,th{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+  a{color:var(--accent)} .back{display:inline-block;margin-bottom:8px;text-decoration:none;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+<a class="back" href="./">← Volver a Aparca</a>
+<h1>Política de privacidad</h1>
+<p class="muted">Última actualización: 17 de diciembre de 2026</p>
+
+<p>Aparca es una aplicación web gratuita que ayuda a encontrar aparcamiento. Está pensada para funcionar <b>sin cuentas de usuario</b>: no pedimos nombre, correo ni teléfono, no usamos publicidad ni herramientas de analítica y no vendemos ni cedemos datos.</p>
+
+<h2>1. Responsable del tratamiento</h2>
+<p>Vicente Herrero Lozano (autónomo) · NIF 24390782H<br>
+Contacto: <a href="mailto:vhl81valencia@gmail.com">vhl81valencia@gmail.com</a></p>
+
+<h2>2. Qué datos se tratan, para qué y durante cuánto tiempo</h2>
+<table>
+<tr><th>Dato</th><th>Para qué</th><th>Dónde y cuánto tiempo</th></tr>
+<tr><td>Tu ubicación (GPS)</td><td>Centrar el mapa, detectar que has llegado, guardar dónde aparcaste y llevarte hasta tu coche.</td><td>Se usa en tu móvil. No se envía a nuestro servidor salvo en los dos casos siguientes.</td></tr>
+<tr><td>Posición de un sitio libre, cuando pulsas «Dejo mi sitio»</td><td>Mostrar el aviso a otros conductores cercanos.</td><td>Servidor (coordenadas y hora, sin ningún identificador tuyo). Se muestra 10 minutos y se borra automáticamente a partir de las 24 horas.</td></tr>
+<tr><td>Zona de destino y suscripción de notificaciones, si activas las notificaciones</td><td>Avisarte si alguien deja sitio cerca de tu destino aunque tengas la app cerrada.</td><td>Servidor. La suscripción es una dirección técnica que genera tu navegador (no incluye tu número ni tu nombre). Se guarda mientras dura la vigilancia del destino (2 horas, máximo 4) y se elimina en la siguiente limpieza automática, al desactivar las notificaciones o cuando el servicio de notificaciones indica que ya no es válida.</td></tr>
+<tr><td>Dónde aparcaste, ajustes y avisos ya vistos</td><td>Recordar tu coche y tus preferencias.</td><td>Solo en tu móvil (almacenamiento local del navegador). Puedes borrarlo con «Olvidar mi coche» o borrando los datos del sitio en tu navegador. El coche se olvida solo a los 7 días.</td></tr>
+<tr><td>Texto que buscas</td><td>Encontrar la dirección.</td><td>Se envía al buscador de OpenStreetMap (Nominatim). No lo guardamos.</td></tr>
+<tr><td>Dirección IP y datos técnicos de conexión</td><td>Que funcionen la web y el servidor, y protegerlos frente a abusos.</td><td>Registros técnicos de los proveedores indicados abajo, según sus plazos (normalmente días).</td></tr>
+</table>
+
+<h2>3. Base legal</h2>
+<ul>
+<li><b>Tu consentimiento</b> (art. 6.1.a RGPD) para la ubicación y las notificaciones: los pide tu móvil y puedes retirarlos en cualquier momento desde los ajustes del navegador o del sistema.</li>
+<li><b>Prestar el servicio que solicitas</b> (art. 6.1.b RGPD) al publicar un aviso o buscar un destino.</li>
+<li><b>Interés legítimo</b> (art. 6.1.f RGPD) en mantener la seguridad del servicio y evitar abusos (por ejemplo, limitar avisos repetidos).</li>
+</ul>
+
+<h2>4. Proveedores que intervienen</h2>
+<ul>
+<li><b>Supabase</b> (base de datos y envío de notificaciones; servidores en Irlanda, UE): encargado del tratamiento.</li>
+<li><b>GitHub Pages</b> (alojamiento de la web; GitHub Inc., EE. UU.): recibe tu IP al cargar la app.</li>
+<li><b>OpenStreetMap Foundation</b> (mapa y buscador; Reino Unido, país con decisión de adecuación de la UE).</li>
+<li><b>Servicio de notificaciones de tu navegador</b> (Apple, Google o Mozilla, según tu dispositivo), solo si activas las notificaciones.</li>
+<li><b>Ayuntamiento de València</b> (ocupación de sus parkings y zonas ORA: tu móvil las consulta directamente a su servidor mientras usas la app).</li>
+<li>Si pulsas «Ir» con Google Maps, Apple Maps o Waze, se abre esa aplicación con el destino y se aplica su propia política de privacidad.</li>
+</ul>
+<p>Algunos de estos proveedores pueden tratar datos fuera del Espacio Económico Europeo. En ese caso lo hacen con las garantías previstas en el RGPD (decisiones de adecuación, como el Marco de Privacidad de Datos UE-EE. UU., o cláusulas contractuales tipo).</p>
+
+<h2>5. Tus derechos</h2>
+<p>Puedes ejercer tus derechos de acceso, rectificación, supresión, oposición, limitación y portabilidad escribiendo a <a href="mailto:vhl81valencia@gmail.com">vhl81valencia@gmail.com</a>. Como Aparca no tiene cuentas y los datos del servidor no llevan tu nombre, puede que no podamos identificar qué datos son tuyos; en la práctica, los avisos se borran solos en 24 horas y las suscripciones al desactivar las notificaciones.</p>
+<p>Si consideras que no se han atendido tus derechos, puedes reclamar ante la <a href="https://www.aepd.es" rel="noopener">Agencia Española de Protección de Datos</a>.</p>
+
+<h2>6. Menores</h2>
+<p>Aparca está pensada para conductores. No está dirigida a menores de 14 años.</p>
+
+<h2>7. Cookies</h2>
+<p>Aparca no usa cookies de publicidad ni de analítica. Solo guarda en tu móvil los datos técnicos necesarios para funcionar (almacenamiento local y caché de la app), que no requieren consentimiento.</p>
+
+<h2>8. Cambios</h2>
+<p>Si cambia la forma en que tratamos los datos, actualizaremos esta página e indicaremos la fecha de la última actualización.</p>
+</main>
+</body>
+</html>
