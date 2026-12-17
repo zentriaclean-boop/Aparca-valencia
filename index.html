@@ -41,6 +41,7 @@
       <li><button type="button" data-m="here" id="m-here"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.5"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg><span>Aparcar cerca de mí</span><small id="ms-here"></small></button></li>
       <li><button type="button" data-m="car" id="m-car"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><path d="M10 13V7h2.5a2 2 0 0 1 0 4H10"/></svg><span>Buscar mi coche</span><small id="ms-car"></small></button></li>
       <li><button type="button" data-m="park" id="m-park"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 13l4 4L19 7"/></svg><span>He aparcado aquí</span><small id="ms-park"></small></button></li>
+      <li><button type="button" data-m="garage" id="m-garage"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V9l9-5 9 5v12"/><path d="M7 21v-8h10v8M7 17h10"/></svg><span>Aparqué en un parking</span><small id="ms-garage"></small></button></li>
       <li><button type="button" data-m="leave" id="m-leave"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h12M12 6l6 6-6 6"/></svg><span>Dejo mi sitio</span><small id="ms-leave"></small></button></li>
       <li><button type="button" data-m="forget" id="m-forget"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/></svg><span>Olvidar mi coche</span><small id="ms-forget"></small></button></li>
       <li><button type="button" data-m="reports" id="m-reports"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/></svg><span>Avisos de sitio libre</span><small id="ms-reports"></small></button></li>
@@ -56,13 +57,30 @@
     <ol>
       <li><b>Busca tu destino</b> o usa tu ubicación. Verás las plazas de calle por tipo (zona azul, verde, naranja, blanca…; de momento en València, Madrid, Barcelona y Zaragoza), una estimación de lo difícil que es aparcar y los parkings cercanos, con plazas libres en tiempo real donde el ayuntamiento lo publica.</li>
       <li><b>Activa las notificaciones</b> (con la app en la pantalla de inicio) y te avisaremos si alguien deja sitio cerca, aunque tengas la app cerrada.</li>
-      <li>Al aparcar, pulsa <b>«He aparcado aquí»</b>. Luego <b>«Buscar mi coche»</b> te lleva hasta él.</li>
+      <li>Al aparcar, pulsa <b>«He aparcado aquí»</b>. Luego <b>«Buscar mi coche»</b> te lleva hasta él. En un parking, usa <b>«Aparqué en un parking»</b> del menú para apuntar planta, plaza y color.</li>
       <li>Cuando te vayas, pulsa <b>«Dejo mi sitio»</b>: otros conductores cerca recibirán el aviso durante 10 minutos.</li>
       <li>Si llegas a un sitio avisado, marca <b>«Lo cogí»</b> u <b>«Ocupado»</b> para que nadie vaya en balde.</li>
     </ol>
     <p class="fine">La dificultad es una estimación, no una plaza garantizada. Datos: ayuntamientos de València, Madrid, Barcelona y Zaragoza, y OpenStreetMap. · <a href="privacidad.html">Política de privacidad</a></p>
     <button type="button" id="helpClose" class="leave">Entendido</button>
   </div>
+</div>
+
+<div id="garage" class="dialog" role="dialog" aria-modal="true" aria-labelledby="garageT" hidden>
+  <form class="dialog-box garage" id="garageForm">
+    <h2 id="garageT">Aparqué en un parking</h2>
+    <p class="fine" id="garageWhere">Buscando dónde estás…</p>
+    <div class="fld2">
+      <label>Planta<input id="gFloor" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="-2"></label>
+      <label>Plaza<input id="gSpot" maxlength="12" autocomplete="off" autocapitalize="characters" placeholder="145"></label>
+    </div>
+    <fieldset class="swatches" id="gColors"><legend>Color de la zona</legend></fieldset>
+    <label><span>Nota <small>(opcional)</small></span><input id="gNote" maxlength="80" autocomplete="off" placeholder="Junto al ascensor B"></label>
+    <div class="dialog-act">
+      <button type="button" id="gCancel" class="car-btn">Cancelar</button>
+      <button type="submit" id="gSave" class="leave">Guardar</button>
+    </div>
+  </form>
 </div>
 
 <div id="arrive" class="arrive" hidden>

@@ -409,6 +409,11 @@ $("leave").addEventListener("click", () => {
   if (!navigator.geolocation) return toast("Este navegador no permite ubicación");
   const wait = COOLDOWN - (Date.now() - lastLeave());
   if (wait > 0) return toast(`Ya avisaste hace poco. Podrás volver a avisar en ${Math.ceil(wait / 60000)} min`);
+  const gc = getCar();
+  if (gc && gc.garage) {
+    setCar(null);
+    return toast("Coche olvidado. Una plaza de parking no se avisa como sitio libre en la calle", 5000);
+  }
   $("leave").disabled = true;
   const fail = () => { $("leave").disabled = false; toast("Necesito tu ubicación para avisar del sitio"); };
   const send = async pos => {
@@ -472,12 +477,21 @@ function setCar(c) {
   if (c) Push.unwatch();   // ya has aparcado: no más avisos de sitio
   renderCar();
 }
+// Datos de un coche aparcado en un parking (planta, plaza, color de la zona, nota).
+const GCOLORS = { rojo: "#d93025", naranja: "#ff8a00", amarillo: "#f2c200", verde: "#1f9d55", azul: "#1f6fe0", morado: "#7b3fbf", rosa: "#e75fa5", blanco: "#ffffff", gris: "#8a8f94", negro: "#121212" };
+function carInfo(c, html) {
+  const g = c && c.garage; if (!g) return "";
+  const parts = [g.name, g.floor && "Planta " + g.floor, g.spot && "Plaza " + g.spot, g.color && g.color[0].toUpperCase() + g.color.slice(1), g.note].filter(Boolean);
+  if (!html) return parts.join(" · ");
+  return parts.map(x => x === (g.color && g.color[0].toUpperCase() + g.color.slice(1))
+    ? `<span class="carinfo"><i style="background:${GCOLORS[g.color]}"></i>${esc(x)}</span>` : esc(x)).join(" · ");
+}
 function renderCar() {
   const c = getCar();
   if (carMarker) { carMarker.remove(); carMarker = null; }
-  if (c) {
+  if (c && c.lat != null) {
     carMarker = L.marker([c.lat, c.lng], { draggable: true, autoPan: true, icon: L.divIcon({ className: "", html: '<div class="carpin"><b>P</b></div>', iconSize: [30, 30], iconAnchor: [15, 34] }), title: "Mi coche (arrastra para corregir)" })
-      .bindPopup(`Tu coche · aparcado ${esc(ago(c.t))}<br><small>Mantén pulsada y arrastra la P para corregir</small>`).addTo(map);
+      .bindPopup(`Tu coche · aparcado ${esc(ago(c.t))}${c.garage ? "<br><b>" + carInfo(c, true) + "</b>" : ""}<br><small>Mantén pulsada y arrastra la P para corregir</small>`).addTo(map);
     carMarker.on("dragend", () => {
       const ll = carMarker.getLatLng();
       try { localStorage.setItem(CAR_KEY, JSON.stringify({ ...c, lat: ll.lat, lng: ll.lng, acc: 0 })); } catch {}
@@ -526,19 +540,80 @@ function saveCarHere() {
 function findCar() {
   const c = getCar();
   if (!c) return toast("No tienes el coche guardado. Al aparcar, pulsa «He aparcado aquí»");
+  const info = carInfo(c);
+  if (c.lat == null) return toast("Tu coche: " + info, 8000);   // parking sin posición: solo los datos
+  const label = c.garage ? `a tu coche (${info})` : "a tu coche";
   map.setView([c.lat, c.lng], 18);
-  goTo([c.lat, c.lng], "a tu coche", true);
+  goTo([c.lat, c.lng], label, true);
   // Recalcular la ruta desde donde estás ahora, no desde una posición antigua
   if (navigator.geolocation) navigator.geolocation.getCurrentPosition(pos => {
     updateMe(pos);
-    goTo([c.lat, c.lng], "a tu coche", true);
+    goTo([c.lat, c.lng], label, true);
   }, () => {}, { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 });
 }
+
+// ---------- Aparqué en un parking ----------
+let gPos = null, gColor = "";
+(() => {
+  const box = $("gColors");
+  for (const [k, hex] of Object.entries(GCOLORS))
+    box.insertAdjacentHTML("beforeend", `<button type="button" data-c="${k}" aria-pressed="false" aria-label="${k}" title="${k}" style="background:${hex}"></button>`);
+  box.insertAdjacentHTML("beforeend", `<button type="button" data-c="" aria-pressed="false" title="Sin color">—</button>`);
+  box.addEventListener("click", e => {
+    const b = e.target.closest("button[data-c]"); if (!b) return;
+    gColor = b.dataset.c === gColor ? "" : b.dataset.c;
+    box.querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.c === gColor && !!gColor)));
+  });
+})();
+async function nearestParkingName(ll) {
+  const list = (await loadOsmParkings(ll)).concat(state.parkings);
+  const generic = ["Parking subterráneo", "Parking en altura", "Aparcamiento"];   // sin nombre real en OpenStreetMap
+  const p = list.map(x => ({ ...x, d: dist(ll, x.ll) })).filter(x => x.d < 150 && x.name && !generic.includes(x.name)).sort((a, b) => a.d - b.d)[0];
+  return p ? p.name : "";
+}
+function openGarage() {
+  const c = getCar(), g = (c && c.garage) || {};
+  $("gFloor").value = g.floor || ""; $("gSpot").value = g.spot || ""; $("gNote").value = g.note || "";
+  gColor = g.color || "";
+  $("gColors").querySelectorAll("button").forEach(x => x.setAttribute("aria-pressed", String(x.dataset.c === gColor && !!gColor)));
+  $("garage").hidden = false; $("gFloor").focus();
+  // Posición: la del coche si se guardó hace menos de 3 h; si no, la mejor lectura posible (bajo tierra puede no haberla).
+  gPos = c && c.lat != null && Date.now() - c.t < 3 * 3600000 ? { lat: c.lat, lng: c.lng, name: g.name || "" } : null;
+  const where = $("garageWhere");
+  const show = () => { where.textContent = gPos ? (gPos.name ? `Parking: ${gPos.name}` : "Ubicación guardada (entrada del parking)") : "Sin GPS aquí: se guardarán los datos de la plaza, sin ubicación en el mapa."; };
+  if (gPos) { show(); if (!gPos.name) nearestParkingName([gPos.lat, gPos.lng]).then(n => { if (gPos) { gPos.name = n; show(); } }); return; }
+  where.textContent = "Buscando dónde estás…";
+  const fallback = () => {   // última posición conocida (p. ej. al entrar con el destino activo)
+    if (state.mePos && Date.now() - state.mePos.timestamp < 15 * 60000) gPos = { lat: state.me[0], lng: state.me[1], name: "" };
+    show(); if (gPos) nearestParkingName([gPos.lat, gPos.lng]).then(n => { if (gPos) { gPos.name = n; show(); } });
+  };
+  if (!navigator.geolocation) return fallback();
+  navigator.geolocation.getCurrentPosition(pos => {
+    if (pos.coords.accuracy > 150) return fallback();
+    updateMe(pos);
+    gPos = { lat: pos.coords.latitude, lng: pos.coords.longitude, name: "" }; show();
+    nearestParkingName([gPos.lat, gPos.lng]).then(n => { if (gPos) { gPos.name = n; show(); } });
+  }, fallback, { enableHighAccuracy: true, maximumAge: 60000, timeout: 8000 });
+}
+const closeGarage = () => { $("garage").hidden = true; };
+$("gCancel").addEventListener("click", closeGarage);
+$("garage").addEventListener("click", e => { if (e.target.id === "garage") closeGarage(); });
+$("garageForm").addEventListener("submit", e => {
+  e.preventDefault();
+  const clean = id => $(id).value.trim().slice(0, 80);
+  const garage = { name: (gPos && gPos.name) || "", floor: clean("gFloor"), spot: clean("gSpot"), color: gColor, note: clean("gNote") };
+  if (!garage.floor && !garage.spot && !garage.color && !garage.note) return toast("Apunta al menos la planta o la plaza");
+  const old = getCar();
+  setCar({ lat: gPos ? gPos.lat : null, lng: gPos ? gPos.lng : null, acc: old && old.acc, t: old && gPos && old.lat === gPos.lat ? old.t : Date.now(), garage });
+  closeGarage();
+  if (gPos) map.setView([gPos.lat, gPos.lng], 18);
+  toast("Guardado: " + carInfo(getCar()), 4500);
+});
 $("car").addEventListener("click", () => getCar() ? findCar() : saveCarHere());
 
 // Al abrir la app junto al coche, ofrecer avisar (lo más parecido a "automático" en web).
 async function checkNearCar() {
-  const c = getCar(); if (!c || !navigator.geolocation) return;
+  const c = getCar(); if (!c || c.lat == null || c.garage || !navigator.geolocation) return;
   try {
     const st = navigator.permissions && await navigator.permissions.query({ name: "geolocation" });
     if (st && st.state !== "granted") return;   // no molestar con el permiso al abrir
@@ -605,6 +680,7 @@ function menuLabels() {
   $("ms-car").textContent = c ? ago(c.t).replace("hace ", "hace\u00a0") : "sin guardar";
   $("m-forget").disabled = !c;
   $("ms-park").textContent = c ? "sustituye" : "";
+  $("ms-garage").textContent = c && c.garage ? [c.garage.floor && "P" + c.garage.floor, c.garage.spot].filter(Boolean).join(" · ") || "guardado" : "";
   $("ms-reports").textContent = state.dest ? String(state.reports.length) : "";
   $("ms-push").textContent = { on: "activadas", ask: "desactivadas", denied: "bloqueadas", install: "requiere instalar", unsupported: "no disponible" }[st] || "";
 }
@@ -628,6 +704,7 @@ const MENU = {
   here: () => $("locate").click(),
   car: findCar,
   park: saveCarHere,
+  garage: openGarage,
   leave: () => $("leave").click(),
   forget: () => { setCar(null); toast("Coche olvidado"); },
   reports: () => showSection("secReports"),
@@ -654,7 +731,7 @@ $("helpClose").addEventListener("click", () => { $("help").hidden = true; });
 $("help").addEventListener("click", e => { if (e.target.id === "help") $("help").hidden = true; });
 document.addEventListener("keydown", e => {
   if (e.key !== "Escape") return;
-  if (!$("help").hidden) $("help").hidden = true; else if (!$("menu").hidden) { closeMenu(); $("menuBtn").focus(); }
+  if (!$("garage").hidden) closeGarage(); else if (!$("help").hidden) $("help").hidden = true; else if (!$("menu").hidden) { closeMenu(); $("menuBtn").focus(); }
 });
 
 // Arranque
