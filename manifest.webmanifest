@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Aparca",
-  "short_name": "Aparca",
+  "name": "Sitiyo",
+  "short_name": "Sitiyo",
   "description": "Encuentra sitio para aparcar al llegar: avisos de conductores que dejan sitio, zonas reguladas, parkings cercanos y dónde dejaste el coche.",
   "start_url": "./",
   "scope": "./",

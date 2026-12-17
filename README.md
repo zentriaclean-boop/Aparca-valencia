@@ -1,4 +1,4 @@
-# Aparca
+# Sitiyo
 
 Web app (instalable en el móvil) para encontrar aparcamiento en España (zonas reguladas y estimación en València, Madrid, Barcelona y Zaragoza).
 

@@ -1,17 +1,17 @@
-# Ficha de Google Play · Aparca
+# Ficha de Google Play · Sitiyo
 
 Material listo para copiar en Play Console. Revisado con el comportamiento real de la app (diciembre 2026).
 
 ## Detalles de la aplicación
 
-**Nombre (máx. 30):** `Aparca: encuentra aparcamiento` (30)
+**Nombre (máx. 30):** `Sitiyo: encuentra aparcamiento` (30)
 
 **Descripción breve (máx. 80):** `Avisos de sitio libre, zonas reguladas, parkings y dónde dejaste el coche.` (74)
 
 **Descripción completa:**
 
 ```
-Aparca te ayuda a encontrar sitio para aparcar cuando llegas a tu destino.
+Sitiyo te ayuda a encontrar sitio para aparcar cuando llegas a tu destino.
 
 AVISOS DE SITIO LIBRE
 Cuando te vas, pulsa «Dejo mi sitio» y los conductores que buscan aparcamiento cerca recibirán el aviso durante 10 minutos. Si llegas a un sitio avisado, marca «Lo cogí» u «Ocupado» para que nadie vaya en balde. Activa las notificaciones y te avisaremos aunque tengas la app cerrada.

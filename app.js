@@ -645,7 +645,7 @@ function renderPush() {
   const txt = {
     install: ["Para recibir avisos con la app cerrada, añádela a la pantalla de inicio (Compartir → «Añadir a pantalla de inicio») y ábrela desde ahí.", ""],
     unsupported: ["Este navegador no admite notificaciones.", ""],
-    denied: ["Notificaciones bloqueadas. Actívalas en Ajustes → Notificaciones → Aparca.", ""],
+    denied: ["Notificaciones bloqueadas. Actívalas en Ajustes → Notificaciones → Sitiyo.", ""],
     ask: ["Recibe un aviso cuando quede sitio libre cerca de tu destino, aunque tengas la app cerrada.", "Activar"],
     on: ["Avisos activados: te avisaré de sitios libres cerca de tu destino durante 2 h.", "Desactivar"]
   }[st.kind];
