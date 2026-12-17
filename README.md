@@ -1,6 +1,6 @@
 # Aparca
 
-Web app (instalable en el móvil) para encontrar aparcamiento en València.
+Web app (instalable en el móvil) para encontrar aparcamiento en España (zonas reguladas y estimación en València, Madrid y Barcelona).
 
 ## Qué hace
 - Buscas el destino (o usas tu ubicación) y muestra en 300 m:
@@ -20,6 +20,8 @@ Web app (instalable en el móvil) para encontrar aparcamiento en València.
 - Solo ~8 de 25 parkings publican ocupación en tiempo real; el resto aparece como «sin dato».
 - La estimación de dificultad usa reglas, no datos históricos. Se calibrará con el uso.
 - El horario ORA (L-V 9-14 y 17-20, S 9-14) está codificado en `app.js`: verificar con la ordenanza vigente.
+- Madrid (SER, datos.madrid.es `218228-0-ser-calles`) y Barcelona (`trams-aparcament-superficie` + `horaris-aparcaments-superficie`, API datastore de opendata-ajuntament.barcelona.cat) se convierten con `scripts/zonas-reguladas.py` a `data/zonas/`. Se actualizan trimestralmente: volver a descargar y ejecutar el script.
+- Madrid: el color "Gris" (≈54.000 plazas en Puente de Vallecas, Carabanchel, Latina y Usera) no está en la estructura de datos oficial y se descarta. Horario SER codificado: L-V 9-21, S 9-15; agosto L-S 9-15.
 - En web, la ubicación solo funciona con la app abierta; la detección automática al salir con el coche requiere app nativa.
 - Nominatim y las teselas de OSM son para uso ligero; con usuarios reales hay que pasar a un proveedor (MapTiler, Stadia, etc.).
 

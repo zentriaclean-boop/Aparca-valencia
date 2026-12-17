@@ -5,13 +5,30 @@ const VLC = [39.4699, -0.3763];
 const SPAIN = [40.2, -3.7];
 // Ciudades con datos municipales completos (zonas ORA + ocupación de parkings)
 const isVlc = ll => ll[0] > 39.27 && ll[0] < 39.53 && ll[1] > -0.44 && ll[1] < -0.27;
+// Tipos de plaza por ciudad. "cls" es la clase común con la que se calcula la estimación:
+//   Azul = rotación de pago abierta a todos · Naranja = mixta (visitantes pagan, tiempo limitado)
+//   Verde = solo residentes · Amarillo = reservada · Blanco = libre sin regular
+// "res": solo residentes/reservada también fuera de horario (criterio de València).
 const ORA = {
-  Azul:     { css: "var(--azul)",     hex: "#1f6fe0", name: "Azul (rotación, pago)" },
-  Naranja:  { css: "var(--naranja)",  hex: "#ff8a00", name: "Naranja (mixta)" },
-  Blanco:   { css: "var(--blanco)",   hex: "#9aa0a6", name: "Blanca (libre)" },
-  Verde:    { css: "var(--verde)",    hex: "#1f9d55", name: "Verde (residentes)" },
-  Amarillo: { css: "var(--amarillo)", hex: "#f2c200", name: "Amarilla (reservada)" }
+  Azul:     { cls: "Azul",     hex: "#1f6fe0", name: "Azul (rotación, pago)", short: "azul" },
+  Naranja:  { cls: "Naranja",  hex: "#ff8a00", name: "Naranja (mixta)", short: "naranja" },
+  Blanco:   { cls: "Blanco",   hex: "#9aa0a6", name: "Blanca (libre)", short: "blanca" },
+  Verde:    { cls: "Verde",    hex: "#1f9d55", name: "Verde (residentes)", short: "verde", res: true },
+  Amarillo: { cls: "Amarillo", hex: "#f2c200", name: "Amarilla (reservada)", short: "amarilla", res: true },
+  // Madrid, SER
+  mA: { cls: "Azul",    hex: "#1f6fe0", name: "SER azul (pago, máx. 4 h)", short: "azul" },
+  mV: { cls: "Naranja", hex: "#1f9d55", name: "SER verde (residentes; visitantes pagan, máx. 2 h)", short: "verde" },
+  mN: { cls: "Azul",    hex: "#ff8a00", name: "SER naranja (disuasorio, larga estancia)", short: "naranja" },
+  mR: { cls: "Azul",    hex: "#d93025", name: "SER rojo (ámbito hospitalario)", short: "roja" },
+  mH: { cls: "Azul",    hex: "#51d1f6", name: "SER alta rotación", short: "de alta rotación" },
+  // Barcelona, área regulada
+  bA: { cls: "Azul",     hex: "#1f6fe0", name: "Àrea Blava (pago, tiempo limitado)", short: "azul" },
+  bM: { cls: "Naranja",  hex: "#1f9d55", name: "Àrea Verda mixta (visitantes pagan)", short: "verde mixta" },
+  bR: { cls: "Verde",    hex: "#0b5d32", name: "Àrea Verda solo residentes", short: "verde de residentes" },
+  bD: { cls: "Amarillo", hex: "#f2c200", name: "Carga y descarga (DUM)", short: "de carga y descarga" }
 };
+// Horario ORA València: L-V 9-14 y 17-20, sábado 9-14 (verificar con la ordenanza vigente).
+const VLC_SCHED = { w: [[], [[9, 14], [17, 20]], [[9, 14], [17, 20]], [[9, 14], [17, 20]], [[9, 14], [17, 20]], [[9, 14], [17, 20]], [[9, 14]]] };
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -81,40 +98,67 @@ async function loadOra(c) {
     for (const f of j.features || []) {
       const pts = f.geometry.coordinates.map(([x, y]) => [y, x]);
       const mid = pts[0];
-      if (dist(c, mid) <= C.RADIUS_M) out.push({ color: f.properties.color, pts, ll: mid });
+      const t = f.properties.color;
+      if (dist(c, mid) <= C.RADIUS_M && ORA[t]) out.push({ t, n: 1, pts, ll: mid, s: t === "Blanco" ? null : VLC_SCHED });
     }
     if (!j.exceededTransferLimit) break;
   }
   return out;
 }
 
-// ---------- Estimación ----------
-// Horario ORA València: L-V 9-14 y 17-20, sábado 9-14 (verificar con la ordenanza vigente).
-function oraActive(d = new Date()) {
-  const day = d.getDay(), h = d.getHours() + d.getMinutes() / 60;
-  if (day === 0) return false;
-  if (day === 6) return h >= 9 && h < 14;
-  return (h >= 9 && h < 14) || (h >= 17 && h < 20);
+// Zonas reguladas de Madrid y Barcelona (scripts/zonas-reguladas.py): data/zonas/<lat>_<lng>.json
+// en cuadrículas de 0,02° con filas [lat, lng, tipo, plazas, horario, lat2, lng2] y data/zonas/meta.json.
+const ZTILE = 0.02, zCache = new Map();
+let zMeta = null;
+const zKey = (la, lo) => (Math.floor(la / ZTILE) * ZTILE).toFixed(2) + "_" + (Math.floor(lo / ZTILE) * ZTILE).toFixed(2);
+const zGet = k => { if (!zCache.has(k)) zCache.set(k, fetch(`data/zonas/${k}.json`).then(r => r.ok ? r.json() : []).catch(() => [])); return zCache.get(k); };
+async function loadZones(c) {
+  const b = bbox(c, C.RADIUS_M);
+  const keys = new Set([[b.s, b.w], [b.s, b.e], [b.n, b.w], [b.n, b.e]].map(([la, lo]) => zKey(la, lo)));
+  const rows = (await Promise.all([...keys].map(zGet))).flat();
+  if (!rows.length) return [];
+  zMeta = zMeta || await fetch("data/zonas/meta.json").then(r => r.json());
+  return rows.filter(r => ORA[r[2]] && dist(c, [r[0], r[1]]) <= C.RADIUS_M).map(([lat, lng, t, n, si, lat2, lng2]) =>
+    ({ t, n, ll: [lat, lng], pts: lat2 != null ? [[lat, lng], [lat2, lng2]] : null, s: zMeta.sched[si] || null }));
 }
-function estimate(counts, nReports, d = new Date()) {
-  const act = oraActive(d), h = d.getHours();
-  const night = h >= 21 || h < 8;
-  // Probabilidad orientativa de que UNA plaza de cada tipo esté libre para un visitante.
-  const p = {
-    Azul: act ? 0.030 : 0.010,
-    Naranja: act ? 0.015 : 0.010,
-    Blanco: night ? 0.004 : 0.008,
-    Verde: 0, Amarillo: 0
-  };
+
+// ---------- Estimación ----------
+function inSchedule(s, d = new Date()) {
+  if (!s) return false;
+  const w = (d.getMonth() === 7 && s.aug) || s.w, h = d.getHours() + d.getMinutes() / 60;
+  return (w[d.getDay()] || []).some(([a, b]) => h >= a && h < b);
+}
+// Probabilidad orientativa de que UNA plaza esté libre para un visitante.
+function segP(seg, d = new Date()) {
+  const o = ORA[seg.t], act = inSchedule(seg.s, d), h = d.getHours(), night = h >= 21 || h < 8;
+  switch (o.cls) {
+    case "Azul": return act ? 0.030 : 0.010;
+    case "Naranja": return act ? 0.015 : 0.010;
+    case "Blanco": return night ? 0.004 : 0.008;
+    default: return act || o.res ? 0 : (night ? 0.004 : 0.006);   // fuera de horario cualquiera puede aparcar
+  }
+}
+function estimate(segs, nReports, d = new Date()) {
+  const h = d.getHours(), night = h >= 21 || h < 8;
   let E = 0;
-  for (const k in counts) E += (counts[k] || 0) * (p[k] || 0);
+  const sp = { Azul: 0, Naranja: 0, Blanco: 0, Verde: 0, Amarillo: 0 }, act = { Azul: 0, Naranja: 0 };
+  for (const s of segs) {
+    E += s.n * segP(s, d);
+    const c = ORA[s.t].cls; sp[c] += s.n;
+    if (c in act && inSchedule(s.s, d)) act[c] += s.n;
+  }
+  // Más plazas también es más demanda: sin datos de ocupación no se premia la densidad por encima
+  // de ~300 plazas en el radio (calibrado con València); cuenta la mezcla de tipos y la hora.
+  const total = segs.reduce((a, s) => a + s.n, 0);
+  if (total > 300) E *= 300 / total;
   E += nReports * 0.6;
   const score = Math.round(100 * (1 - Math.exp(-E / 6)));
-  const why = [];
-  if (act && counts.Azul > 20) why.push("ORA en horario: las azules rotan y suele haber hueco pagando");
-  if (!act && (counts.Azul + counts.Naranja) > 20) why.push("fuera de horario ORA: azul y naranja son gratis, pero se llenan más");
+  const why = [], paid = sp.Azul + sp.Naranja, paidAct = act.Azul + act.Naranja;
+  if (act.Azul > 20) why.push("zona regulada en horario: las plazas de pago rotan y suele haber hueco pagando");
+  else if (paidAct > 20) why.push("zona regulada en horario: los visitantes pueden aparcar pagando, con tiempo limitado");
+  if (paid > 20 && paidAct < paid / 2) why.push("fuera de horario la zona regulada es gratis, pero se llena más");
   if (night) why.push("de noche los residentes ocupan las plazas libres");
-  if (counts.Verde > counts.Azul + counts.Blanco) why.push("zona mayoritariamente de residentes");
+  if (sp.Verde > sp.Azul + sp.Naranja + sp.Blanco) why.push("zona mayoritariamente de residentes");
   if (nReports) why.push(`${nReports} aviso${nReports > 1 ? "s" : ""} reciente${nReports > 1 ? "s" : ""} de sitio libre`);
   const label = score >= 66 ? "Fácil aparcar" : score >= 33 ? "Dificultad media" : "Difícil aparcar";
   const color = score >= 66 ? "#1f9d55" : score >= 33 ? "#ff8a00" : "#d93025";
@@ -125,8 +169,9 @@ function estimate(counts, nReports, d = new Date()) {
 function renderOra() {
   oraLayer.clearLayers();
   for (const s of state.ora) {
-    const o = ORA[s.color]; if (!o) continue;
-    L.polyline(s.pts, { color: o.hex, weight: 5, opacity: .9, interactive: false }).addTo(oraLayer);
+    const o = ORA[s.t]; if (!o) continue;
+    if (s.pts) L.polyline(s.pts, { color: o.hex, weight: 5, opacity: .9, interactive: false }).addTo(oraLayer);
+    else L.circleMarker(s.ll, { radius: 4 + Math.min(s.n, 12) / 3, color: o.hex, weight: 2, fillColor: o.hex, fillOpacity: .7, interactive: false }).addTo(oraLayer);
   }
 }
 function renderParkings() {
@@ -148,13 +193,13 @@ function renderReports() {
 function renderSheet() {
   if (!state.dest) return;
   $("empty").hidden = true; $("info").hidden = false;
-  const counts = { Azul: 0, Naranja: 0, Blanco: 0, Verde: 0, Amarillo: 0 };
-  for (const s of state.ora) if (s.color in counts) counts[s.color]++;
+  const counts = {};   // plazas por tipo real de la ciudad
+  for (const s of state.ora) counts[s.t] = (counts[s.t] || 0) + s.n;
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  const covered = isVlc(state.dest);
+  const covered = isVlc(state.dest) || total > 0;
   $("destName").textContent = state.destName;
   if (covered) {
-    const est = estimate(counts, state.reports.length);
+    const est = estimate(state.ora, state.reports.length);
     $("scoreLabel").textContent = est.label + " · estimación";
     $("scoreVal").textContent = est.score + "%";
     $("gauge").style.setProperty("--p", est.score);
@@ -164,13 +209,13 @@ function renderSheet() {
     $("scoreLabel").textContent = "Sin datos de calle en esta zona";
     $("scoreVal").textContent = "—";
     $("gauge").style.setProperty("--p", 0);
-    $("scoreWhy").textContent = "De momento las zonas reguladas y la estimación solo están en València. Aquí tienes los avisos de otros conductores y los parkings cercanos.";
+    $("scoreWhy").textContent = "De momento las zonas reguladas y la estimación están en València, Madrid y Barcelona. Aquí tienes los avisos de otros conductores y los parkings cercanos.";
   }
 
-  $("mix").innerHTML = total ? Object.keys(counts).map(k => `<i style="width:${counts[k] / total * 100}%;background:${ORA[k].css}"></i>`).join("") : "";
+  $("mix").innerHTML = total ? Object.keys(counts).map(k => `<i style="width:${counts[k] / total * 100}%;background:${ORA[k].hex}"></i>`).join("") : "";
   $("legend").innerHTML = total
-    ? Object.keys(counts).filter(k => counts[k]).map(k => `<li><span class="dot" style="background:${ORA[k].css}"></span>${esc(ORA[k].name)}: <b>${counts[k]}</b></li>`).join("")
-    : `<li>${covered ? "No hay plazas ORA registradas en este radio." : "Aún no hay datos de zonas reguladas para esta ciudad."}</li>`;
+    ? Object.keys(counts).filter(k => counts[k]).map(k => `<li><span class="dot" style="background:${ORA[k].hex}"></span>${esc(ORA[k].name)}: <b>${counts[k]}</b></li>`).join("")
+    : `<li>${covered ? "No hay plazas reguladas registradas en este radio." : "Aún no hay datos de zonas reguladas para esta ciudad."}</li>`;
 
   const reps = state.reports.map(r => ({ ...r, d: dist(state.dest, [r.lat, r.lng]) })).sort((a, b) => a.d - b.d);
   $("repCount").textContent = Reports.shared ? "" : "(modo prueba: solo este móvil)";
@@ -194,8 +239,8 @@ async function setDest(ll, name) {
   $("empty").hidden = true; $("info").hidden = false;
   $("destName").textContent = name; $("scoreLabel").textContent = "Cargando datos…";
   const osmP = loadOsmParkings(ll);
-  if (isVlc(ll)) { try { state.ora = await loadOra(ll); } catch (e) { console.warn(e); state.ora = []; toast("No se pudo cargar el mapa ORA"); } }
-  else state.ora = [];
+  try { state.ora = await (isVlc(ll) ? loadOra(ll) : loadZones(ll)); }
+  catch (e) { console.warn(e); state.ora = []; toast("No se pudo cargar el mapa de zonas reguladas"); }
   state.osm = await osmP;
   renderParkings();
   await refreshReports();
@@ -286,11 +331,10 @@ function onArrive() {
   let text, target;
   if (near) { text = `aviso de sitio libre a ${fmtM(near.d)} (${ago(near.t)})`; target = near.ll; }
   else {
-    const act = oraActive();
-    const good = state.ora.filter(s => s.color === "Blanco" || (s.color === "Azul") || (!act && s.color === "Naranja"));
-    const best = good.map(s => ({ ll: s.ll, d: dist(state.me, s.ll), c: s.color })).sort((a, b) => a.d - b.d)[0];
+    const good = state.ora.filter(s => segP(s) >= 0.008);
+    const best = good.map(s => ({ ll: s.ll, d: dist(state.me, s.ll), c: s.t })).sort((a, b) => a.d - b.d)[0];
     const pk = allParkings().filter(p => p.free > 0 || (p.osm && p.free == null)).map(p => ({ ...p, d: dist(state.me, p.ll) })).sort((a, b) => a.d - b.d)[0];
-    if (best) { text = `zona ${best.c === "Blanco" ? "blanca" : best.c.toLowerCase()} más cercana a ${fmtM(best.d)}`; target = best.ll; }
+    if (best) { text = `zona ${ORA[best.c].short} más cercana a ${fmtM(best.d)}`; target = best.ll; }
     else if (pk) { text = pk.free != null ? `parking ${pk.name} con ${pk.free} libres a ${fmtM(pk.d)}` : `${pk.name} a ${fmtM(pk.d)}`; target = pk.ll; }
     else text = "sin avisos cerca; revisa los parkings del panel";
   }
@@ -596,8 +640,9 @@ if ("serviceWorker" in navigator) {
     r.update().catch(() => {});
     document.addEventListener("visibilitychange", () => { if (!document.hidden) r.update().catch(() => {}); });
   }).catch(() => {});
-  // Cuando se instala una versión nueva, recargar una vez para usarla.
-  let reloaded = false;
+  // Cuando se instala una versión nueva, recargar una vez para usarla. En la primera visita no hace
+  // falta (la página ya viene de la red) y recargar perdería el destino de un enlace ?spot=.
+  let reloaded = !navigator.serviceWorker.controller;
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } });
 }
 }
