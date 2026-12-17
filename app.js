@@ -47,8 +47,39 @@ const ago = t => { const m = Math.round((Date.now() - t) / 60000); return m < 1 
 const bbox = (c, m) => { const dLa = m / 111320, dLo = m / (111320 * Math.cos(c[0] * Math.PI / 180)); return { s: c[0] - dLa, n: c[0] + dLa, w: c[1] - dLo, e: c[1] + dLo }; };
 
 // ---------- Mapa ----------
-const map = L.map("map", { zoomControl: false, preferCanvas: true }).setView(SPAIN, 6);
-L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+const map = L.map("map", { zoomControl: false, preferCanvas: true, maxZoom: 19 }).setView(SPAIN, 6);
+// Mapa base: OpenFreeMap (vectorial, gratis y sin clave). Si el móvil no tiene WebGL
+// o el estilo no carga, se usa el mapa ráster de OpenStreetMap.
+const OSM_ATTR = '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">OpenMapTiles</a> · Datos © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>';
+function rasterBase() {
+  return L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+}
+// En pruebas: el mapa vectorial solo se activa con ?mapa=nuevo (se recuerda); ?mapa=viejo lo quita.
+(function baseMap() {
+  const q = new URLSearchParams(location.search).get("mapa");
+  try { if (q === "nuevo") localStorage.setItem("av_map", "ofm"); if (q === "viejo") localStorage.removeItem("av_map"); } catch {}
+  let want = false; try { want = localStorage.getItem("av_map") === "ofm"; } catch {}
+  let gl = false;
+  try { const c = document.createElement("canvas"); gl = !!(c.getContext("webgl2") || c.getContext("webgl")); } catch {}
+  if (!want || !gl) return rasterBase();
+  const load = (tag, attrs) => new Promise((ok, ko) => { const e = Object.assign(document.createElement(tag), attrs); e.onload = ok; e.onerror = ko; document.head.appendChild(e); });
+  load("link", { rel: "stylesheet", href: "vendor/maplibre/maplibre-gl.css" });
+  load("script", { src: "vendor/maplibre/maplibre-gl.js" })
+    .then(() => load("script", { src: "vendor/maplibre/leaflet-maplibre-gl.js" }))
+    .then(() => {
+      let ok = false;
+      const layer = L.maplibreGL({ style: "https://tiles.openfreemap.org/styles/liberty", attribution: OSM_ATTR, interactive: false }).addTo(map);
+      const ml = layer.getMaplibreMap && layer.getMaplibreMap();
+      if (!ml) return;
+      ml.once("styledata", () => { ok = true; });
+      ml.on("error", e => {
+        if (ok) return; // un fallo suelto de una tesela no tumba el mapa
+        ok = true; console.warn("OpenFreeMap no disponible, uso OSM", e && e.error);
+        map.removeLayer(layer); rasterBase();
+      });
+    })
+    .catch(() => rasterBase());
+})();
 const oraLayer = L.layerGroup().addTo(map);
 const pkLayer = L.layerGroup().addTo(map);
 const repLayer = L.layerGroup().addTo(map);
