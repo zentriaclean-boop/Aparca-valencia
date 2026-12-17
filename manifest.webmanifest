@@ -1,16 +1,27 @@
 {
+  "id": "./",
   "name": "Aparca",
   "short_name": "Aparca",
-  "description": "Encuentra dónde aparcar",
+  "description": "Encuentra sitio para aparcar al llegar: avisos de conductores que dejan sitio, zonas reguladas, parkings cercanos y dónde dejaste el coche.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#ffffff",
   "theme_color": "#ff5a1f",
   "lang": "es",
+  "dir": "ltr",
+  "categories": ["navigation", "travel", "utilities"],
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
-    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Buscar mi coche", "short_name": "Mi coche", "url": "./?a=car", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Dejo mi sitio", "short_name": "Dejo sitio", "url": "./?a=leave", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Aparqué en un parking", "short_name": "Parking", "url": "./?a=garage", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
   ]
 }

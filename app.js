@@ -674,6 +674,15 @@ renderPush();
   if (ll.length === 2 && ll.every(Number.isFinite)) setDest(ll, "Sitio libre avisado").then(() => goTo(ll, "al sitio libre"));
 })();
 
+// Accesos directos del icono (manifest "shortcuts"): ./?a=car | leave | garage
+(() => {
+  const a = new URLSearchParams(location.search).get("a");
+  if (!a) return;
+  history.replaceState(null, "", location.pathname);
+  const run = { car: () => getCar() ? findCar() : saveCarHere(), leave: () => $("leave").click(), garage: () => openGarage() }[a];
+  if (run) setTimeout(run, 300);
+})();
+
 // ---------- Menú ----------
 function menuLabels() {
   const c = getCar(), st = Push.status().kind;
