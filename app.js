@@ -70,6 +70,16 @@ async function loadParkings() {
   } catch (e) { console.warn(e); state.parkings = []; }
 }
 
+// Solo se consultan si el destino o tú estáis en València o alrededores.
+const nearVlc = ll => !!ll && dist(ll, VLC) < 25000;
+let pkLoadedAt = 0;
+async function maybeLoadParkings() {
+  if (![state.dest, state.me].some(nearVlc)) { state.parkings = []; return; }
+  if (Date.now() - pkLoadedAt < 100000) return;
+  pkLoadedAt = Date.now();
+  await loadParkings();
+}
+
 // Parkings de OpenStreetMap (toda España): ubicación y capacidad, sin ocupación en tiempo real.
 // Se descargan una vez (scripts/osm-parkings.py) y se publican con la app, troceados en
 // cuadrículas de 0,25°: data/parkings/<lat>_<lng>.json con filas [lat, lng, nombre, tipo, plazas, pago].
@@ -234,7 +244,8 @@ function renderSheet() {
 
 // ---------- Flujo ----------
 async function setDest(ll, name) {
-  state.dest = ll; state.destName = name; state.arrived = false; $("arrive").hidden = true;
+  // Si ya estás ahí (p. ej. «Aparcar cerca de mí»), no hay llegada que anunciar.
+  state.dest = ll; state.destName = name; state.arrived = !!(state.me && dist(state.me, ll) <= C.ARRIVE_M); $("arrive").hidden = true;
   if (destMarker) destMarker.remove();
   if (radiusCircle) radiusCircle.remove();
   destMarker = L.marker(ll, { icon: L.divIcon({ className: "", html: '<div class="pk" style="background:#ff5a1f;width:30px;height:30px;border-radius:50%">★</div>', iconSize: [30, 30] }) }).addTo(map);
@@ -242,6 +253,7 @@ async function setDest(ll, name) {
   map.setView(ll, 17);
   $("empty").hidden = true; $("info").hidden = false;
   $("destName").textContent = name; $("scoreLabel").textContent = "Cargando datos…";
+  await maybeLoadParkings();
   const osmP = loadOsmParkings(ll);
   try { state.ora = await (isVlc(ll) ? loadOra(ll) : loadZones(ll)); }
   catch (e) { console.warn(e); state.ora = []; toast("No se pudo cargar el mapa de zonas reguladas"); }
@@ -320,7 +332,7 @@ $("navClose").addEventListener("click", () => { $("nav").hidden = true; if (guid
 
 function geoOpts() { return { enableHighAccuracy: true, maximumAge: 10000, timeout: 15000 }; }
 function updateMe(pos) {
-  state.me = [pos.coords.latitude, pos.coords.longitude];
+  state.me = [pos.coords.latitude, pos.coords.longitude]; state.mePos = pos;
   if (!meMarker) meMarker = L.circleMarker(state.me, { radius: 8, color: "#fff", weight: 3, fillColor: "#1f6fe0", fillOpacity: 1 }).addTo(map);
   else meMarker.setLatLng(state.me);
   if (state.dest && !state.arrived && dist(state.me, state.dest) <= C.ARRIVE_M) onArrive();
@@ -398,7 +410,8 @@ $("leave").addEventListener("click", () => {
   const wait = COOLDOWN - (Date.now() - lastLeave());
   if (wait > 0) return toast(`Ya avisaste hace poco. Podrás volver a avisar en ${Math.ceil(wait / 60000)} min`);
   $("leave").disabled = true;
-  navigator.geolocation.getCurrentPosition(async pos => {
+  const fail = () => { $("leave").disabled = false; toast("Necesito tu ubicación para avisar del sitio"); };
+  const send = async pos => {
     updateMe(pos);
     // Si guardaste dónde aparcaste, el aviso va a la posición exacta del coche.
     const car = getCar();
@@ -420,7 +433,10 @@ $("leave").addEventListener("click", () => {
       console.warn(e);
     }
     $("leave").disabled = false;
-  }, () => { $("leave").disabled = false; toast("Necesito tu ubicación para avisar del sitio"); }, geoOpts());
+  };
+  // Con el coche guardado basta una posición aproximada (el aviso va al coche); sin él, afinar el GPS.
+  if (getCar()) navigator.geolocation.getCurrentPosition(send, fail, geoOpts());
+  else precisePosition(send, fail);
 });
 
 // ---------- Confirmar avisos ----------
@@ -474,18 +490,25 @@ function renderCar() {
 // La primera lectura del móvil suele venir de wifi/antenas, con 30-100 m de error.
 function precisePosition(onDone, onFail) {
   if (!navigator.geolocation) return onFail();
-  let best = null, id = null, timer = null, done = false;
+  // Punto de partida: la última lectura del seguimiento del destino, si es reciente.
+  const recent = state.mePos && Date.now() - state.mePos.timestamp < 15000 ? state.mePos : null;
+  let best = recent, id = null, timer = null, done = false;
   const finish = () => {
     if (done) return; done = true;
     navigator.geolocation.clearWatch(id); clearTimeout(timer);
     best ? onDone(best) : onFail();
   };
-  id = navigator.geolocation.watchPosition(pos => {
+  const take = pos => {
+    if (done) return;
     if (!best || pos.coords.accuracy < best.coords.accuracy) best = pos;
     updateMe(best);
     toast(`Afinando posición… ±${Math.round(best.coords.accuracy)} m`, 11000);
     if (best.coords.accuracy <= 15) finish();
-  }, () => { if (!best) finish(); }, { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 });
+  };
+  if (best && best.coords.accuracy <= 15) return finish();
+  const opts = { enableHighAccuracy: true, maximumAge: 0, timeout: 10000 };
+  id = navigator.geolocation.watchPosition(take, () => {}, opts);
+  navigator.geolocation.getCurrentPosition(take, () => {}, opts);   // por si la escucha tarda en dar la primera lectura
   timer = setTimeout(finish, 10000);
 }
 function saveCarHere() {
@@ -635,15 +658,17 @@ document.addEventListener("keydown", e => {
 });
 
 // Arranque
-loadParkings().then(() => { renderParkings(); renderSheet(); });
 renderCar(); checkNearCar();
 (async () => {   // centrar el mapa en ti si ya diste permiso; si no, se ve España entera
   try {
     const st = navigator.permissions && await navigator.permissions.query({ name: "geolocation" });
-    if (st && st.state === "granted") navigator.geolocation.getCurrentPosition(pos => { updateMe(pos); if (!state.dest) map.setView(state.me, 15); }, () => {}, geoOpts());
+    if (st && st.state === "granted") navigator.geolocation.getCurrentPosition(async pos => {
+      updateMe(pos); if (!state.dest) map.setView(state.me, 15);
+      await maybeLoadParkings(); renderParkings(); renderSheet();
+    }, () => {}, geoOpts());
   } catch {}
 })();
-setInterval(async () => { await loadParkings(); renderParkings(); renderSheet(); }, 120000);
+setInterval(async () => { if (document.hidden) return; await maybeLoadParkings(); renderParkings(); renderSheet(); }, 120000);
 // Avisos: cada 20 s mientras la app está en pantalla y hay destino.
 setInterval(async () => { if (!document.hidden && state.dest) { await refreshReports(); renderSheet(); } }, 20000);
 if ("serviceWorker" in navigator) {
