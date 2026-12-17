@@ -54,11 +54,11 @@ const OSM_ATTR = '<a href="https://openfreemap.org" target="_blank" rel="noopene
 function rasterBase() {
   return L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
 }
-// En pruebas: el mapa vectorial solo se activa con ?mapa=nuevo (se recuerda); ?mapa=viejo lo quita.
+// Mapa vectorial por defecto. ?mapa=viejo vuelve al ráster de OSM (se recuerda); ?mapa=nuevo lo restaura.
 (function baseMap() {
   const q = new URLSearchParams(location.search).get("mapa");
-  try { if (q === "nuevo") localStorage.setItem("av_map", "ofm"); if (q === "viejo") localStorage.removeItem("av_map"); } catch {}
-  let want = false; try { want = localStorage.getItem("av_map") === "ofm"; } catch {}
+  try { if (q === "viejo") localStorage.setItem("av_map", "osm"); if (q === "nuevo") localStorage.removeItem("av_map"); } catch {}
+  let want = true; try { want = localStorage.getItem("av_map") !== "osm"; } catch {}
   let gl = false;
   try { const c = document.createElement("canvas"); gl = !!(c.getContext("webgl2") || c.getContext("webgl")); } catch {}
   if (!want || !gl) return rasterBase();
