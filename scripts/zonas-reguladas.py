@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
-"""Genera data/zonas/*.json con las plazas de aparcamiento regulado de Madrid y Barcelona.
+"""Genera data/zonas/*.json con las plazas de aparcamiento en calle de Madrid, Barcelona y Zaragoza.
 
 Fuentes (datos abiertos municipales, CC BY 4.0):
   Madrid:    datos.madrid.es, conjunto 218228-0-ser-calles (CSV ;, latin-1, UTM ETRS89 30N)
   Barcelona: opendata-ajuntament.barcelona.cat, trams-aparcament-superficie y
              horaris-aparcaments-superficie (API datastore de CKAN)
+  Zaragoza:  idezar-sig.zaragoza.es, WFS movilidad:MU1_estacionamientos_calle en EPSG:4326
+             (todas las plazas en calle: LIBRE, ESRO azul, ESRE naranja). Horario según la
+             instrucción técnica de 2024: L-V 9-14 y 17-20, agosto 8-15; sábados y festivos no.
 
 Uso:
-  python3 scripts/zonas-reguladas.py <madrid.csv> <bcn_trams.json> <bcn_horaris.json> data/zonas
+  python3 scripts/zonas-reguladas.py <madrid.csv> <bcn_trams.json> <bcn_horaris.json> <zaragoza.geojson> data/zonas
 
 Formato de salida:
   data/zonas/meta.json            {"sched": [horario, ...]}
       horario = {"w": [dom, lun, ..., sab]} con cada día una lista de [hora_ini, hora_fin]
                 y opcionalmente "aug" con el horario de agosto.
   data/zonas/<lat>_<lng>.json     filas [lat, lng, tipo, plazas, idx_horario, lat2, lng2]
-      (lat2/lng2 solo si es un tramo; Madrid da un punto por tramo).
+      (lat2/lng2 solo si es un tramo; Madrid da un punto por tramo). idx_horario -1 = sin regular.
   Rejilla de 0,02 grados.
 """
 import csv, json, math, os, re, sys, glob
@@ -82,7 +85,10 @@ def parse_bcn(desc):
         w[6] = [list(h) for h in sh]
     return {"w": w}
 
-def main(mad_csv, bcn_trams, bcn_hor, out):
+# Zaragoza: L-V 9-14 y 17-20; agosto 8-15; sábados, domingos y festivos sin regulación.
+ZGZ_SCHED = add_sched({"w": week([(9, 14), (17, 20)]), "aug": week([(8, 15)])})
+
+def main(mad_csv, bcn_trams, bcn_hor, zgz_geojson, out):
     rows = []
     # ---- Madrid ----
     MAD_TYPES = {"Azul": "mA", "Verde": "mV", "Naranja": "mN", "255000000 Rojo": "mR", "081209246 Alta Rotación": "mH", "Alta Rotación": "mH"}
@@ -127,6 +133,18 @@ def main(mad_csv, bcn_trams, bcn_hor, out):
     print("Barcelona horarios no interpretados (usan L-V 9-20):", sum(unparsed.values()), "tramos")
     for k, v in sorted(unparsed.items(), key=lambda kv: -kv[1])[:10]: print("   ", v, k)
 
+    # ---- Zaragoza ----
+    ZGZ_TYPES = {"ESRO": "zA", "ESRE": "zN", "LIBRE": "zL"}
+    nz = 0
+    for f in json.load(open(zgz_geojson))["features"]:
+        pr = f["properties"]; t = ZGZ_TYPES.get(pr.get("tipo_actual"))
+        n = pr.get("plazas") or 0
+        if not t or n <= 0 or not f.get("geometry"): continue
+        g = f["geometry"]; line = g["coordinates"][0] if g["type"] == "MultiLineString" else g["coordinates"]
+        (lo1, la1), (lo2, la2) = line[0][:2], line[-1][:2]
+        rows.append([round(la1, 6), round(lo1, 6), t, n, -1 if t == "zL" else ZGZ_SCHED, round(la2, 6), round(lo2, 6)]); nz += 1
+    print("Zaragoza:", nz, "tramos")
+
     # ---- Salida ----
     os.makedirs(out, exist_ok=True)
     for f in glob.glob(os.path.join(out, "*.json")): os.remove(f)
@@ -140,5 +158,5 @@ def main(mad_csv, bcn_trams, bcn_hor, out):
     print(len(rows), "tramos en", len(tiles), "zonas,", len(sched), "horarios")
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5: sys.exit(__doc__)
+    if len(sys.argv) != 6: sys.exit(__doc__)
     main(*sys.argv[1:])

@@ -25,7 +25,11 @@ const ORA = {
   bA: { cls: "Azul",     hex: "#1f6fe0", name: "Àrea Blava (pago, tiempo limitado)", short: "azul" },
   bM: { cls: "Naranja",  hex: "#1f9d55", name: "Àrea Verda mixta (visitantes pagan)", short: "verde mixta" },
   bR: { cls: "Verde",    hex: "#0b5d32", name: "Àrea Verda solo residentes", short: "verde de residentes" },
-  bD: { cls: "Amarillo", hex: "#f2c200", name: "Carga y descarga (DUM)", short: "de carga y descarga" }
+  bD: { cls: "Amarillo", hex: "#f2c200", name: "Carga y descarga (DUM)", short: "de carga y descarga" },
+  // Zaragoza
+  zA: { cls: "Azul",    hex: "#1f6fe0", name: "Zona azul ESRO (pago)", short: "azul" },
+  zN: { cls: "Naranja", hex: "#ff8a00", name: "Zona naranja ESRE (residentes; visitantes pagan)", short: "naranja" },
+  zL: { cls: "Blanco",  hex: "#9aa0a6", name: "Libre", short: "libre" }
 };
 // Horario ORA València: L-V 9-14 y 17-20, sábado 9-14 (verificar con la ordenanza vigente).
 const VLC_SCHED = { w: [[], [[9, 14], [17, 20]], [[9, 14], [17, 20]], [[9, 14], [17, 20]], [[9, 14], [17, 20]], [[9, 14], [17, 20]], [[9, 14]]] };
@@ -209,7 +213,7 @@ function renderSheet() {
     $("scoreLabel").textContent = "Sin datos de calle en esta zona";
     $("scoreVal").textContent = "—";
     $("gauge").style.setProperty("--p", 0);
-    $("scoreWhy").textContent = "De momento las zonas reguladas y la estimación están en València, Madrid y Barcelona. Aquí tienes los avisos de otros conductores y los parkings cercanos.";
+    $("scoreWhy").textContent = "De momento las zonas reguladas y la estimación están en València, Madrid, Barcelona y Zaragoza. Aquí tienes los avisos de otros conductores y los parkings cercanos.";
   }
 
   $("mix").innerHTML = total ? Object.keys(counts).map(k => `<i style="width:${counts[k] / total * 100}%;background:${ORA[k].hex}"></i>`).join("") : "";
