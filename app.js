@@ -210,10 +210,10 @@ function renderSheet() {
     $("gauge").style.setProperty("--c", est.color);
     $("scoreWhy").textContent = est.why;
   } else {
-    $("scoreLabel").textContent = "Sin datos de calle en esta zona";
+    $("scoreLabel").textContent = "Sin estimación de dificultad aquí";
     $("scoreVal").textContent = "—";
     $("gauge").style.setProperty("--p", 0);
-    $("scoreWhy").textContent = "De momento las zonas reguladas y la estimación están en València, Madrid, Barcelona y Zaragoza. Aquí tienes los avisos de otros conductores y los parkings cercanos.";
+    $("scoreWhy").textContent = "El porcentaje solo existe donde el ayuntamiento publica sus zonas de aparcamiento (de momento València, Madrid, Barcelona y Zaragoza). Los avisos de sitio libre, «Dejo mi sitio» y «Buscar mi coche» funcionan igual aquí.";
   }
 
   $("mix").innerHTML = total ? Object.keys(counts).map(k => `<i style="width:${counts[k] / total * 100}%;background:${ORA[k].hex}"></i>`).join("") : "";
