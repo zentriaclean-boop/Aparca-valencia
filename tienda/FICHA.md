@@ -38,7 +38,7 @@ La dificultad es una estimación orientativa, no una plaza garantizada. Respeta 
 **Etiquetas sugeridas:** aparcamiento, parking, zona azul, navegación
 **Email de contacto:** el tuyo (Play lo muestra públicamente)
 **Sitio web:** la dirección de la app (cambiará al dominio propio)
-**Política de privacidad:** `https://<dominio>/privacidad.html` (hoy: https://zentriaclean-boop.github.io/Aparca-valencia/privacidad.html)
+**Política de privacidad:** https://sitiyo.es/privacidad.html
 
 ## Recursos gráficos
 

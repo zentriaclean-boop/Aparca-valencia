@@ -5,7 +5,7 @@ import webpush from "npm:web-push@3.6.7";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
 const HOOK = Deno.env.get("PUSH_HOOK_SECRET") ?? "";
-const APP_URL = "https://zentriaclean-boop.github.io/Aparca-valencia/";
+const APP_URL = "https://sitiyo.es/"; // solo se usa como contacto VAPID
 const RADIUS_M = 500;
 
 webpush.setVapidDetails(APP_URL, Deno.env.get("VAPID_PUBLIC_KEY")!, Deno.env.get("VAPID_PRIVATE_KEY")!);
