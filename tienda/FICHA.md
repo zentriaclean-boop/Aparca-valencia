@@ -46,7 +46,7 @@ La dificultad es una estimación orientativa, no una plaza garantizada. Respeta 
 |---|---|---|
 | Icono 512×512 (PNG 32 bits) | `tienda/icono-play-512.png` | Listo |
 | Imagen destacada 1024×500 | `tienda/imagen-destacada-1024x500.png` | Lista |
-| Capturas de teléfono (mín. 2, proporción máx. 2:1) | — | Pendiente: se harán tras cambiar el proveedor de mapas. Las capturas de iPhone no valen (proporción mayor de 2:1). |
+| Capturas de teléfono (mín. 2, proporción máx. 2:1) | `capturas/captura-1.png` … `captura-6.png` | 1080×1920 PNG, en este orden: avisos de sitio libre, dificultad, parkings en tiempo real, aparqué en un parking, volver al coche, menú. |
 
 ## Contenido de la app (Play Console → Política → Contenido de la app)
 
