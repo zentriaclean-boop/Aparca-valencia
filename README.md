@@ -37,3 +37,7 @@ Sin configurar, los avisos se guardan solo en el propio móvil.
 python3 -m http.server 8000
 ```
 y abrir http://localhost:8000 (la ubicación en el móvil exige HTTPS: usar GitHub Pages). Publicada en https://sitiyo.es (archivo CNAME).
+
+## Licencia
+
+Todos los derechos reservados. Ver [LICENSE](LICENSE).

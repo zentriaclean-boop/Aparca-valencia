@@ -1,0 +1,16 @@
+Copyright (c) 2026 Sitiyo. Todos los derechos reservados.
+
+El titular de Sitiyo es la persona identificada como responsable en
+https://sitiyo.es/privacidad.html
+
+Este repositorio, su código, diseño, textos, iconos, imágenes y los datos
+elaborados que contiene son propiedad del titular. No se concede ninguna
+licencia: queda prohibido copiar, modificar, distribuir, publicar o
+explotar comercialmente todo o parte de este contenido sin autorización
+previa y por escrito del titular.
+
+Las bibliotecas de terceros incluidas en vendor/ (Leaflet, MapLibre y su
+complemento para Leaflet) se rigen por sus propias licencias, que se
+acompañan en sus carpetas. Los datos de OpenStreetMap se distribuyen bajo
+la licencia ODbL (© colaboradores de OpenStreetMap) y los datos municipales
+abiertos bajo las condiciones de cada ayuntamiento.
