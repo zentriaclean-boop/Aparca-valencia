@@ -85,7 +85,7 @@ const pkLayer = L.layerGroup().addTo(map);
 const repLayer = L.layerGroup().addTo(map);
 let destMarker, meMarker, guide, radiusCircle;
 
-const state = { dest: null, destName: "", ora: [], parkings: [], reports: [], me: null, watch: null, arrived: false };
+const state = { dest: null, destName: "", ora: [], aprox: null, parkings: [], reports: [], me: null, watch: null, arrived: false };
 
 // ---------- Datos del Ayuntamiento ----------
 async function loadParkings() {
@@ -210,6 +210,45 @@ function estimate(segs, nReports, d = new Date()) {
   return { score, label, color, why: why.join(" · ") || "Estimación según tipo de plazas y hora." };
 }
 
+// ---------- Estimación aproximada para toda España ----------
+// Sin datos de plazas: presión de coches por km² a partir de población (Kontur) y lugares que
+// atraen visitas (Overture Maps), según la hora. scripts/estimacion-aproximada.py genera data/aprox.
+// No está calibrada con ocupación real: se muestra como nivel, no como porcentaje.
+const ATILE = 0.2, aCache = new Map();
+const aKey = (la, lo) => (Math.floor(la / ATILE) * ATILE).toFixed(1) + "_" + (Math.floor(lo / ATILE) * ATILE).toFixed(1);
+const aGet = k => { if (!aCache.has(k)) aCache.set(k, fetch(`data/aprox/${k}.json`).then(r => r.ok ? r.json() : null).catch(() => null)); return aCache.get(k); };
+async function loadAprox(c) {
+  const b = bbox(c, 700);
+  const keys = new Set([[b.s, b.w], [b.s, b.e], [b.n, b.w], [b.n, b.e]].map(([la, lo]) => aKey(la, lo)));
+  const tiles = await Promise.all([...keys].map(aGet));
+  if (!tiles.some(Boolean)) return null;            // fuera de España o sin datos
+  let best = null, bd = Infinity;
+  for (const r of tiles.flat().filter(Boolean)) { const d = dist(c, [r[0], r[1]]); if (d < bd) { bd = d; best = r; } }
+  return bd <= 600 ? best.slice(2) : [0, 0, 0, 0];  // lejos de cualquier celda con datos: zona despoblada
+}
+function aproxEstimate(f, nReports, d = new Date()) {
+  const dow = d.getDay(), h = d.getHours() + d.getMinutes() / 60, night = h >= 21 || h < 8, wk = dow >= 1 && dow <= 5;
+  const res = night ? 1 : wk && h >= 9 && h < 14 ? 0.55 : wk ? 0.75 : 0.85;
+  const act = night ? 0.05 : dow === 0 ? 0.15 : dow === 6 ? (h >= 10 && h < 14 ? 0.8 : 0.45) : h >= 9 && h < 14 ? 1 : h >= 14 && h < 17 ? 0.6 : 0.9;
+  const ngt = (dow === 5 || dow === 6) && (h >= 21 || h < 2) ? 1.3 : h >= 20 || h < 1 ? 1 : h >= 13 && h < 16 ? 0.7 : 0.2;
+  const big = night ? 0.3 : 1;
+  const parts = { res: 0.4 * f[0] * res, act: 2 * f[1] * act, ngt: 1.5 * f[2] * ngt, big: 20 * f[3] * big };
+  const Q = parts.res + parts.act + parts.ngt + parts.big;   // coches que buscan sitio por km² (orden de magnitud)
+  let score = 100 / (1 + Math.pow(Q / 3660, 1.74));          // Fácil < 2.500 · Difícil > 5.500
+  score = Math.min(100, score + nReports * 10);
+  const why = [];
+  const top = Object.entries(parts).sort((a, b) => b[1] - a[1])[0];
+  if (Q < 1500) why.push("zona poco densa");
+  else if (top[0] === "res") why.push(night ? "zona muy poblada: de noche los residentes ocupan las plazas" : "zona muy poblada");
+  else if (top[0] === "act") why.push("mucho comercio y oficinas en horario de actividad");
+  else if (top[0] === "ngt") why.push("zona de bares y restaurantes a esta hora");
+  else why.push("hay un gran centro de atracción cerca (hospital, centro comercial, universidad…)");
+  if (nReports) why.push(`${nReports} aviso${nReports > 1 ? "s" : ""} reciente${nReports > 1 ? "s" : ""} de sitio libre`);
+  const lvl = score >= 66 ? 0 : score >= 33 ? 1 : 2;
+  return { score: Math.round(score), short: ["Fácil", "Media", "Difícil"][lvl], label: ["Fácil aparcar", "Dificultad media", "Difícil aparcar"][lvl],
+    color: ["#1f9d55", "#ff8a00", "#d93025"][lvl], why: why.join(" · ") };
+}
+
 // ---------- Render ----------
 function renderOra() {
   oraLayer.clearLayers();
@@ -246,6 +285,7 @@ function renderSheet() {
   // (fuera de las zonas publicadas) un 0 % sería engañoso.
   const covered = total >= MIN_PLAZAS;
   $("destName").textContent = state.destName;
+  $("gauge").classList.toggle("aprox", !covered && !!state.aprox);
   if (covered) {
     const est = estimate(state.ora, state.reports.length);
     $("scoreLabel").textContent = est.label + " · estimación";
@@ -253,6 +293,13 @@ function renderSheet() {
     $("gauge").style.setProperty("--p", est.score);
     $("gauge").style.setProperty("--c", est.color);
     $("scoreWhy").textContent = est.why;
+  } else if (state.aprox) {
+    const est = aproxEstimate(state.aprox, state.reports.length);
+    $("scoreLabel").textContent = est.label + " · aproximada";
+    $("scoreVal").textContent = est.short;
+    $("gauge").style.setProperty("--p", est.score);
+    $("gauge").style.setProperty("--c", est.color);
+    $("scoreWhy").textContent = est.why[0].toUpperCase() + est.why.slice(1) + ". Estimación aproximada por población y actividad de la zona y la hora; aquí no hay datos municipales de plazas.";
   } else {
     $("scoreLabel").textContent = "Sin estimación de dificultad aquí";
     $("scoreVal").textContent = "—";
@@ -290,8 +337,10 @@ async function setDest(ll, name) {
   $("destName").textContent = name; $("scoreLabel").textContent = "Cargando datos…";
   await maybeLoadParkings();
   const osmP = loadOsmParkings(ll);
+  const apP = loadAprox(ll).catch(e => { console.warn(e); return null; });
   try { state.ora = await (isVlc(ll) ? loadOra(ll) : loadZones(ll)); }
   catch (e) { console.warn(e); state.ora = []; toast("No se pudo cargar el mapa de zonas reguladas"); }
+  state.aprox = await apP;
   state.osm = await osmP;
   renderParkings();
   await refreshReports();

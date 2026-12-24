@@ -38,6 +38,14 @@ python3 -m http.server 8000
 ```
 y abrir http://localhost:8000 (la ubicación en el móvil exige HTTPS: usar GitHub Pages). Publicada en https://sitiyo.es (archivo CNAME).
 
+## Estimación aproximada (toda España)
+
+Donde no hay datos municipales de plazas, la app estima la presión de aparcamiento por km² con la población
+(Kontur Population, CC BY 4.0) y los lugares que atraen visitas (Overture Maps, places, CDLA Permissive 2.0),
+según la hora y el día. Se muestra como nivel (fácil / media / difícil) marcado «aproximada», nunca como
+porcentaje, porque no está calibrada con ocupación real. Datos en `data/aprox`, generados con
+`scripts/estimacion-aproximada.py`.
+
 ## Licencia
 
 Todos los derechos reservados. Ver [LICENSE](LICENSE).

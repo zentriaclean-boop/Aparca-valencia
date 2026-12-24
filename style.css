@@ -32,6 +32,7 @@ body{font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:v
 .score-label{margin:2px 0 0;color:var(--muted);font-size:15px}
 .gauge{--p:0;--c:var(--accent);width:64px;height:64px;flex:none;border-radius:50%;display:grid;place-items:center;background:conic-gradient(var(--c) calc(var(--p)*1%),var(--line) 0)}
 .gauge span{width:50px;height:50px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-weight:800;font-size:17px}
+.gauge.aprox span{font-size:11px}
 .note{color:var(--muted);font-size:14px;margin:8px 0 0}
 h2{font-size:15px;margin:20px 0 8px}
 h2 small{color:var(--muted);font-weight:400}
