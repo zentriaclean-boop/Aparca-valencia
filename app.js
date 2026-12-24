@@ -448,30 +448,67 @@ let searchTimer, searchCtl;
 async function search(q) {
   if (searchCtl) searchCtl.abort();
   searchCtl = new AbortController();
-  const b = map.getBounds();   // prioriza lo que estás viendo, pero busca en toda España
-  const vb = [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()].map(n => n.toFixed(4)).join(",");
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=6&accept-language=es&countrycodes=es&viewbox=${vb}&bounded=0&q=${encodeURIComponent(q)}`;
+  // Prioriza la zona que estás viendo (al menos ~20 km alrededor del centro), pero busca en toda España.
+  const b = map.getBounds(), ce = map.getCenter();
+  const vb = [Math.min(b.getWest(), ce.lng - 0.12), Math.max(b.getNorth(), ce.lat + 0.09), Math.max(b.getEast(), ce.lng + 0.12), Math.min(b.getSouth(), ce.lat - 0.09)].map(n => n.toFixed(4)).join(",");
+  const base = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&addressdetails=1&accept-language=es&countrycodes=es&viewbox=${vb}`;
+  const sig = searchCtl.signal;
   try {
-    const res = await (await fetch(url, { signal: searchCtl.signal })).json();
+    let res = await (await fetch(`${base}&bounded=0&q=${encodeURIComponent(q)}`, { signal: sig })).json();
+    if (!Array.isArray(res)) res = [];
+    // Nominatim exige el nombre casi exacto («Calle del Archiduque Carlos»). Si no ha salido una calle
+    // (de la ciudad escrita, si se escribió), se repite como búsqueda estructurada: calle + ciudad
+    // (tras la última coma o la última palabra) y, si no, la calle dentro de la zona del mapa visible.
+    const norm = t => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    const m = q.includes(",") ? q.match(/^(.*),\s*([^,]+)$/) : q.match(/^(.+)\s+(\S+)$/);
+    const town = r => { const a = r.address || {}; return norm([a.city, a.town, a.village, a.municipality].join(" ")); };
+    const good = rs => rs.some(r => r.category === "highway" && (!m || town(r).includes(norm(m[2].trim()))));
+    const tries = [];
+    if (m && m[1].trim().length > 2) tries.push(`street=${encodeURIComponent(m[1].trim())}&city=${encodeURIComponent(m[2].trim())}`);
+    if (!/^(calle|c\/|avenida|avda|av\.|plaza|pza|paseo|camino|carrer|ronda|gran via)\b/i.test(q)) tries.push(`bounded=0&q=${encodeURIComponent("calle " + q)}`);
+    tries.push(`street=${encodeURIComponent(q.replace(/,.*$/, "").trim())}&bounded=1`);
+    const show = () => {
+      // Primero lo que está en la ciudad escrita.
+      if (m) { const c = norm(m[2].trim()); res = [...res.filter(r => town(r).includes(c)), ...res.filter(r => !town(r).includes(c))]; }
+      // Una calle larga sale en varios tramos: se deja uno por calle y municipio.
+      const seen = new Set();
+      const out = res.filter(r => {
+        const a = r.address || {}, k = (r.name || r.display_name) + "|" + (a.city || a.town || a.village || a.municipality || "");
+        if (seen.has(k)) return false; seen.add(k); return true;
+      }).slice(0, 6);
+      const ul = $("results");
+      ul.innerHTML = out.length
+        ? out.map((r, i) => `<li tabindex="0" data-i="${i}">${esc(r.name || r.display_name.split(",")[0])}<small>${esc(r.display_name.split(",").slice(1, 4).join(","))}</small></li>`).join("")
+        : (searching ? "" : "<li>Sin resultados</li>");
+      if (searching) ul.insertAdjacentHTML("beforeend", '<li class="muted">Buscando más calles…</li>');
+      ul.hidden = false;
+      shown = out;
+    };
+    let shown = [], searching = !good(res);
     const ul = $("results");
-    ul.innerHTML = res.length
-      ? res.map((r, i) => `<li tabindex="0" data-i="${i}">${esc(r.name || r.display_name.split(",")[0])}<small>${esc(r.display_name.split(",").slice(1, 4).join(","))}</small></li>`).join("")
-      : "<li>Sin resultados</li>";
-    ul.hidden = false;
     ul.onclick = e => {
       const li = e.target.closest("li[data-i]"); if (!li) return;
-      const r = res[+li.dataset.i];
-      ul.hidden = true; $("q").blur();
+      const r = shown[+li.dataset.i];
+      searchCtl.abort(); ul.hidden = true; $("q").blur();
       setDest([+r.lat, +r.lon], r.name || r.display_name.split(",")[0]);
     };
     ul.onkeydown = e => { if (e.key === "Enter") ul.onclick(e); };
+    show();
+    for (const t of tries) {
+      if (good(res)) break;
+      await new Promise(ok => setTimeout(ok, 1100));   // política de Nominatim: 1 petición por segundo
+      if (sig.aborted) return;
+      const st = await (await fetch(`${base}&${t}`, { signal: sig })).json().catch(() => []);
+      if (Array.isArray(st)) res = [...st.filter(r => r.category === "highway"), ...res];
+    }
+    searching = false; show();
   } catch (e) { if (e.name !== "AbortError") toast("No se pudo buscar ahora"); }
 }
 $("q").addEventListener("input", e => {
   clearTimeout(searchTimer);
   const q = e.target.value.trim();
-  if (q.length < 3) { $("results").hidden = true; return; }
-  searchTimer = setTimeout(() => search(q), 700); // Nominatim: máx. 1 petición/s
+  if (q.length < 3) $("results").hidden = true;
+  // Se busca al pulsar «Buscar»: la política de uso de Nominatim no permite buscar mientras se escribe.
 });
 $("search").addEventListener("submit", e => { e.preventDefault(); const q = $("q").value.trim(); if (q.length >= 3) search(q); });
 
