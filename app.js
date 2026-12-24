@@ -235,13 +235,16 @@ function renderReports() {
       .bindPopup(`Sitio libre · ${esc(ago(r.t))}`).addTo(repLayer);
   }
 }
+const MIN_PLAZAS = 30;
 function renderSheet() {
   if (!state.dest) return;
   $("empty").hidden = true; $("info").hidden = false;
   const counts = {};   // plazas por tipo real de la ciudad
   for (const s of state.ora) counts[s.t] = (counts[s.t] || 0) + s.n;
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
-  const covered = isVlc(state.dest) || total > 0;
+  // Solo hay porcentaje si hay datos municipales suficientes en el radio; con 0 plazas
+  // (fuera de las zonas publicadas) un 0 % sería engañoso.
+  const covered = total >= MIN_PLAZAS;
   $("destName").textContent = state.destName;
   if (covered) {
     const est = estimate(state.ora, state.reports.length);
@@ -254,13 +257,14 @@ function renderSheet() {
     $("scoreLabel").textContent = "Sin estimación de dificultad aquí";
     $("scoreVal").textContent = "—";
     $("gauge").style.setProperty("--p", 0);
-    $("scoreWhy").textContent = "El porcentaje solo existe donde el ayuntamiento publica sus zonas de aparcamiento (de momento València, Madrid, Barcelona y Zaragoza). Los avisos de sitio libre, «Dejo mi sitio» y «Buscar mi coche» funcionan igual aquí.";
+    $("scoreWhy").textContent = (total ? "Hay muy pocas plazas registradas en este radio para calcularlo. " : "Aquí no hay datos municipales de plazas en la calle. ") +
+      "El porcentaje solo se calcula en las zonas que publican los ayuntamientos (de momento, zonas reguladas de València, Madrid, Barcelona y Zaragoza). Los avisos de sitio libre, «Dejo mi sitio» y «Buscar mi coche» funcionan igual aquí.";
   }
 
   $("mix").innerHTML = total ? Object.keys(counts).map(k => `<i style="width:${counts[k] / total * 100}%;background:${ORA[k].hex}"></i>`).join("") : "";
   $("legend").innerHTML = total
     ? Object.keys(counts).filter(k => counts[k]).map(k => `<li><span class="dot" style="background:${ORA[k].hex}"></span>${esc(ORA[k].name)}: <b>${counts[k]}</b></li>`).join("")
-    : `<li>${covered ? "No hay plazas reguladas registradas en este radio." : "Aún no hay datos de zonas reguladas para esta ciudad."}</li>`;
+    : `<li>No hay plazas registradas en este radio.</li>`;
 
   const reps = state.reports.map(r => ({ ...r, d: dist(state.dest, [r.lat, r.lng]) })).sort((a, b) => a.d - b.d);
   $("repCount").textContent = Reports.shared ? "" : "(modo prueba: solo este móvil)";
